@@ -49,7 +49,11 @@
       <button class="big" id="bPacks">🎁 فتح الباكات</button>
       <button class="big" id="bTac">📋 التكتيكات</button>
       <button class="big" id="bMarket">🏪 سوق اللاعبين</button>
-      <button class="big" id="bLogin">👤 ملف اللاعب المحلي</button>
+      <button class="big" id="bLogin">👤 دخول / إنشاء حساب</button>
+      <button class="big" id="bLogout" hidden>تسجيل الخروج</button>
+      <a class="big admin-link" id="adminLink" href="admin.html" hidden
+        >🛠️ لوحة الإدارة</a
+      >
       <button class="big" id="bSet">⚙️ الإعدادات</button>
     </div>
     <div id="players" hidden>
@@ -106,24 +110,57 @@
     </div>
     <div id="login" hidden>
       <div class="top">
-        <button class="back">→ رجوع</button><b>👤 ملف اللاعب المحلي</b>
+        <button class="back">→ رجوع</button><b>👤 حساب اللاعب</b>
       </div>
       <div class="card">
-        <p class="mut">اسم للعرض فقط؛ لا يوجد حساب أو مزامنة سحابية.</p>
+        <p class="mut" id="authIntro">
+          سجّل الدخول لمزامنة تقدمك بين أجهزتك، أو العب كضيف بحفظ محلي.
+        </p>
+        <div id="authNameWrap" hidden>
+          <input
+            class="s"
+            id="un"
+            placeholder="اسم اللاعب"
+            aria-label="اسم اللاعب"
+            maxlength="24"
+            autocomplete="name"
+          />
+          <input
+            class="s"
+            id="ut"
+            placeholder="اسم الفريق"
+            aria-label="اسم الفريق"
+            maxlength="24"
+          />
+        </div>
         <input
           class="s"
-          id="un"
-          placeholder="اسمك"
-          aria-label="اسم اللاعب"
-          maxlength="24"
-        /><input
+          id="authEmail"
+          type="email"
+          placeholder="البريد الإلكتروني"
+          aria-label="البريد الإلكتروني"
+          autocomplete="email"
+          maxlength="254"
+        />
+        <input
           class="s"
-          id="ut"
-          placeholder="اسم فريقك"
-          aria-label="اسم الفريق"
-          maxlength="24"
-        /><button class="pri big" id="usave">سجّل</button>
-        <div id="umsg" class="mut" style="margin-top: 8px"></div>
+          id="authPassword"
+          type="password"
+          placeholder="كلمة المرور"
+          aria-label="كلمة المرور"
+          autocomplete="current-password"
+          minlength="10"
+          maxlength="128"
+        />
+        <button class="pri big" id="usave">دخول</button>
+        <button class="big" id="authMode">إنشاء حساب جديد</button>
+        <div
+          id="umsg"
+          class="mut"
+          role="status"
+          aria-live="polite"
+          style="margin-top: 8px"
+        ></div>
       </div>
     </div>
     <div id="settings" hidden>

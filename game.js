@@ -855,6 +855,93 @@ const LGS = [
   "الدوري الإنجليزي",
 ].filter((k) => LG[k]);
 const KEY = "bestxi_v3";
+const GUEST_KEY = "bestxi_guest_v1";
+let authUser = null;
+let cloudReady = false;
+let needsReauth = false;
+let cloudSaveTimer = null;
+let cloudSaveChain = Promise.resolve();
+const apiRequest = async (path, options = {}) => {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || "تعذر الاتصال بالخادم.");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+};
+const currentGameState = () => {
+  const state = JSON.parse(JSON.stringify(G));
+  delete state.user;
+  return state;
+};
+const sendCloudSnapshot = () => {
+  if (!authUser || !cloudReady) return;
+  const snapshot = currentGameState();
+  const sentVersion = authUser.balanceVersion;
+  cloudSaveChain = cloudSaveChain
+    .catch(() => {})
+    .then(() =>
+      apiRequest("/api/game/state", {
+        method: "PUT",
+        body: { state: snapshot, balanceVersion: sentVersion },
+      }),
+    )
+    .then((result) => {
+      if (!authUser) return;
+      const adminChangedBalance = result.balanceVersion !== sentVersion;
+      authUser.balanceVersion = result.balanceVersion;
+      authUser.coins = result.coins;
+      if (adminChangedBalance || G.coins === snapshot.coins) {
+        G.coins = result.coins;
+        try {
+          localStorage.setItem(KEY, JSON.stringify(G));
+        } catch {}
+        upd();
+      }
+      const status = $("saveStatus");
+      if (status) status.textContent = "تم حفظ تقدمك على حسابك";
+    })
+    .catch((error) => {
+      if (error.status === 401 || error.status === 403) {
+        authUser = null;
+        cloudReady = false;
+        needsReauth = true;
+        upd();
+        const status = $("saveStatus");
+        if (status)
+          status.textContent =
+            "انتهت الجلسة أو أُوقف الحساب؛ سجّل الدخول مجددًا لمزامنة تقدمك.";
+        return;
+      }
+      const status = $("saveStatus");
+      if (status && authUser)
+        status.textContent =
+          "الخادم غير متاح؛ حفظك المحلي ما زال موجودًا على هذا الجهاز.";
+    });
+};
+const queueCloudSave = () => {
+  if (!authUser || !cloudReady) return;
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => {
+    cloudSaveTimer = null;
+    sendCloudSnapshot();
+  }, 450);
+};
+const flushCloudSave = async () => {
+  if (cloudSaveTimer) {
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+    sendCloudSnapshot();
+  }
+  await cloudSaveChain;
+};
 const fresh = () => ({
   coins: 500,
   owned: Array.from({ length: 31 }, (_, i) => st0 + i),
@@ -947,7 +1034,11 @@ const save = () => {
     G.squad = lu.slice();
     localStorage.setItem(KEY, JSON.stringify(G));
     const status = $("saveStatus");
-    if (status) status.textContent = "تم حفظ تقدمك على هذا الجهاز";
+    if (status)
+      status.textContent = authUser
+        ? "جارٍ حفظ تقدمك على حسابك…"
+        : "تم حفظ تقدمك محليًا على هذا الجهاز";
+    queueCloudSave();
     return true;
   } catch (e) {}
   const status = $("saveStatus");
@@ -968,6 +1059,11 @@ const upd = () => {
   $("hi").textContent = G.user
     ? "👤 " + G.user.name + " — 🛡️ " + G.user.team
     : "";
+  $("bLogin").textContent = authUser
+    ? "👤 حساب اللاعب: " + authUser.name
+    : "👤 دخول / إنشاء حساب";
+  $("bLogout").hidden = !authUser;
+  $("adminLink").hidden = !authUser || authUser.role !== "admin";
 };
 const ovf = (s) => (s / 9) * 1.5,
   myOv = () =>
@@ -1920,8 +2016,11 @@ $("bMarket").onclick = () => {
   show("market");
 };
 $("bLogin").onclick = () => {
-  $("un").value = G.user ? G.user.name : "";
-  $("ut").value = G.user ? G.user.team : "";
+  if (authUser) return;
+  registrationMode = false;
+  setAuthMode();
+  $("authEmail").value = "";
+  $("authPassword").value = "";
   $("umsg").textContent = "";
   show("login");
 };
@@ -2632,18 +2731,190 @@ drawMarket = function () {
     );
 };
 
-$("usave").onclick = () => {
-  const n = $("un").value.trim().slice(0, 24);
-  const t = $("ut").value.trim().slice(0, 24);
-  if (!n || !t) {
-    $("umsg").textContent = "اكتب اسمك واسم فريقك";
+let registrationMode = false;
+function setAuthMode() {
+  $("authNameWrap").hidden = !registrationMode;
+  $("authPassword").autocomplete = registrationMode
+    ? "new-password"
+    : "current-password";
+  $("usave").textContent = registrationMode
+    ? "إنشاء الحساب ومزامنة التقدم"
+    : "دخول";
+  $("authMode").textContent = registrationMode
+    ? "لدي حساب بالفعل — تسجيل الدخول"
+    : "إنشاء حساب جديد";
+}
+function saveGuestBackup() {
+  if (authUser || needsReauth) return;
+  try {
+    localStorage.setItem(GUEST_KEY, JSON.stringify(G));
+  } catch {}
+}
+function applyAccountData(data) {
+  authUser = data.user;
+  cloudReady = true;
+  needsReauth = false;
+  const source = data.state && typeof data.state === "object" ? data.state : {};
+  G = { ...fresh(), ...source };
+  G.owned = Array.isArray(source.owned)
+    ? [
+        ...new Set(
+          source.owned.filter(
+            (i) => Number.isInteger(i) && i >= 0 && i < P.length,
+          ),
+        ),
+      ]
+    : fresh().owned;
+  if (!G.owned.length) G.owned = fresh().owned;
+  G.coins = Number.isSafeInteger(data.user.coins)
+    ? Math.max(0, data.user.coins)
+    : 500;
+  G.lg = Number.isInteger(source.lg)
+    ? Math.max(0, Math.min(LGS.length - 1, source.lg))
+    : 0;
+  G.fm = F[source.fm] ? source.fm : "4-3-3";
+  G.squad = Array.from({ length: 11 }, (_, i) => {
+    const player = Array.isArray(source.squad) ? source.squad[i] : null;
+    return Number.isInteger(player) && G.owned.includes(player) ? player : null;
+  });
+  G.played =
+    source.played &&
+    typeof source.played === "object" &&
+    !Array.isArray(source.played)
+      ? source.played
+      : {};
+  G.saves = Array.from({ length: 4 }, (_, i) => {
+    const slot = Array.isArray(source.saves) ? source.saves[i] : null;
+    if (
+      !slot ||
+      typeof slot !== "object" ||
+      !F[slot.fm] ||
+      !Array.isArray(slot.lu)
+    )
+      return null;
+    return {
+      fm: slot.fm,
+      lu: Array.from({ length: 11 }, (_, j) => {
+        const player = slot.lu[j];
+        return Number.isInteger(player) && G.owned.includes(player)
+          ? player
+          : null;
+      }),
+      tac:
+        Number.isInteger(slot.tac) && slot.tac >= 0 && slot.tac < 6
+          ? slot.tac
+          : 5,
+      ov: Number.isFinite(slot.ov) ? Math.max(0, Math.floor(slot.ov)) : 0,
+    };
+  });
+  G.theme = source.theme === "green" ? "green" : "gold";
+  G.speed = [25, 70, 140].includes(source.speed) ? source.speed : 70;
+  G.user = { name: data.user.name, team: data.user.team };
+  fm = G.fm;
+  lu = G.squad.slice();
+  applySettings();
+  build();
+  upd();
+  render();
+  drawSaves();
+  show("home");
+  const status = $("saveStatus");
+  if (status)
+    status.textContent = "تم تحميل تقدمك من حسابك؛ سيُحفظ تلقائيًا على الخادم.";
+}
+async function restoreAccountSession() {
+  if (typeof fetch !== "function") return;
+  try {
+    applyAccountData(await apiRequest("/api/auth/me"));
+  } catch (error) {
+    if (error.status && error.status !== 401 && error.status !== 403) {
+      const status = $("saveStatus");
+      if (status)
+        status.textContent =
+          "تعذر الاتصال بخدمة الحسابات؛ يمكنك المتابعة كضيف.";
+    }
+  }
+}
+$("authMode").onclick = () => {
+  registrationMode = !registrationMode;
+  setAuthMode();
+  $("umsg").textContent = "";
+};
+$("usave").onclick = async () => {
+  const email = $("authEmail").value.trim().toLowerCase();
+  const password = $("authPassword").value;
+  const body = { email, password };
+  if (registrationMode) {
+    body.name = $("un").value.trim().slice(0, 24);
+    body.team = $("ut").value.trim().slice(0, 24);
+    body.state = currentGameState();
+    if (!body.name || !body.team) {
+      $("umsg").textContent = "اكتب اسم اللاعب واسم الفريق.";
+      return;
+    }
+  }
+  if (!email || !password) {
+    $("umsg").textContent = "اكتب البريد الإلكتروني وكلمة المرور.";
     return;
   }
-  G.user = { name: n, team: t };
-  save();
-  upd();
-  $("umsg").textContent = "✅ تم حفظ الملف محليًا على هذا الجهاز";
+  const button = $("usave");
+  button.disabled = true;
+  $("umsg").textContent = "جارٍ الاتصال بالخادم…";
+  saveGuestBackup();
+  try {
+    const path = registrationMode ? "/api/auth/register" : "/api/auth/login";
+    const result = await apiRequest(path, { method: "POST", body });
+    applyAccountData(result);
+    $("authPassword").value = "";
+  } catch (error) {
+    $("umsg").textContent = error.message || "تعذر الاتصال بالخادم.";
+  } finally {
+    button.disabled = false;
+  }
 };
+$("bLogout").onclick = async () => {
+  const button = $("bLogout");
+  button.disabled = true;
+  try {
+    await flushCloudSave();
+    await apiRequest("/api/auth/logout", { method: "POST", body: {} });
+    authUser = null;
+    cloudReady = false;
+    needsReauth = false;
+    const guestText = localStorage.getItem(GUEST_KEY);
+    let guest = null;
+    try {
+      guest = guestText ? JSON.parse(guestText) : null;
+    } catch {}
+    G =
+      guest && typeof guest === "object" && !Array.isArray(guest)
+        ? { ...fresh(), ...guest }
+        : fresh();
+    G.fm = F[G.fm] ? G.fm : "4-3-3";
+    G.coins = Number.isSafeInteger(G.coins) ? Math.max(0, G.coins) : 500;
+    G.owned = Array.isArray(G.owned)
+      ? G.owned.filter((i) => Number.isInteger(i) && i >= 0 && i < P.length)
+      : fresh().owned;
+    G.squad = Array.from({ length: 11 }, (_, i) =>
+      Number.isInteger(G.squad?.[i]) && G.owned.includes(G.squad[i])
+        ? G.squad[i]
+        : null,
+    );
+    fm = G.fm;
+    lu = G.squad.slice();
+    applySettings();
+    build();
+    upd();
+    render();
+    drawSaves();
+    show("home");
+  } catch (error) {
+    $("saveStatus").textContent = error.message || "تعذر تسجيل الخروج الآن.";
+  } finally {
+    button.disabled = false;
+  }
+};
+setAuthMode();
 
 /* ---- أساليب الفرق (معروضة قبل المباراة) ---- */
 const STY = {
@@ -3314,3 +3585,4 @@ build();
 upd();
 render();
 drawSaves();
+void restoreAccountSession();

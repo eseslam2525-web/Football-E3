@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>إدارة اللعبة — أفضل تشكيل تاريخي</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="stylesheet" href="admin.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="head">
+        <div>
+          <p class="eyebrow">FOOTBALL-E3 / CONTROL ROOM</p>
+          <h1>لوحة إدارة اللعبة</h1>
+          <p class="sub">إدارة حسابات اللاعبين وأرصدتهم — كل تغيير يُسجّل.</p>
+        </div>
+        <a class="home-link" href="/">العودة للعبة</a>
+      </header>
+
+      <section id="loginPanel" class="panel auth-panel">
+        <div class="panel-mark">F3</div>
+        <h2>دخول المشرف</h2>
+        <p class="muted">
+          الدخول مخصص لحساب الإدارة الذي أُنشئ من إعدادات الخادم.
+        </p>
+        <form id="loginForm">
+          <label for="email">البريد الإلكتروني</label>
+          <input
+            id="email"
+            type="email"
+            autocomplete="username"
+            maxlength="254"
+            required
+          />
+          <label for="password">كلمة المرور</label>
+          <input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="128"
+            required
+          />
+          <button class="primary" type="submit">دخول آمن</button>
+        </form>
+        <p
+          id="loginMessage"
+          class="message"
+          role="status"
+          aria-live="polite"
+        ></p>
+      </section>
+
+      <section id="dashboard" hidden>
+        <div class="toolbar panel">
+          <div>
+            <span class="live-dot"></span>
+            <strong id="adminIdentity">جلسة مشرف</strong>
+            <span class="muted">وصول إداري موثّق</span>
+          </div>
+          <button id="logoutButton" class="quiet">تسجيل الخروج</button>
+        </div>
+
+        <section class="panel">
+          <div class="section-title">
+            <div>
+              <p class="eyebrow">PLAYER ACCOUNTS</p>
+              <h2>حسابات اللاعبين</h2>
+            </div>
+            <span id="userCount" class="count">0 حساب</span>
+          </div>
+          <p class="muted">
+            ابحث بالبريد أو الاسم. تعديل العملات يحتاج مبلغًا وسببًا، وإيقاف
+            الحساب يلغي جلساته الحالية.
+          </p>
+          <div class="search-row">
+            <input
+              id="search"
+              type="search"
+              placeholder="ابحث عن لاعب أو بريد…"
+              aria-label="البحث عن لاعب"
+              maxlength="100"
+            />
+            <button id="refreshButton" class="quiet">تحديث</button>
+          </div>
+          <div id="users" class="users-list"></div>
+          <p
+            id="usersMessage"
+            class="message"
+            role="status"
+            aria-live="polite"
+          ></p>
+        </section>
+
+        <section class="panel audit-panel">
+          <div class="section-title">
+            <div>
+              <p class="eyebrow">AUDIT TRAIL</p>
+              <h2>سجل الإدارة</h2>
+            </div>
+            <span class="count">آخر 30 تغييرًا</span>
+          </div>
+          <div id="audit" class="audit-list"></div>
+        </section>
+      </section>
+      <footer>
+        لوحة الإدارة لا تخزّن كلمات المرور في المتصفح. بياناتها لا تُرسل إلا بعد
+        تحقق الخادم من صلاحية المشرف.
+      </footer>
+    </main>
+    <script src="admin.js" defer></script>
+  </body>
+</html>
