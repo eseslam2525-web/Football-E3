@@ -497,3 +497,63 @@ input.s {
     transition-duration: 0.01ms !important;
   }
 }
+
+.fifa-card {
+  position: relative;
+  width: 58px;
+  min-height: 76px;
+  margin: 0 auto 2px;
+  padding: 4px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  border: 2px solid currentColor;
+  border-radius: 9px 9px 12px 12px;
+  color: #fff;
+  background: linear-gradient(155deg, #475569, #151b2b 76%);
+  box-shadow: 0 3px 9px #0007;
+}
+.fifa-card.gold { color: #ffe08a; background: linear-gradient(155deg, #8b691c, #31230b 78%); }
+.fifa-card.silver { color: #e5edf4; background: linear-gradient(155deg, #74808e, #2b3038 78%); }
+.fifa-card.bronze { color: #f1bd8e; background: linear-gradient(155deg, #9c5c35, #3e2418 78%); }
+.fifa-card.legend { color: #e5c5ff; background: linear-gradient(155deg, #7444a8, #241538 78%); }
+.fifa-card.hero { color: #a5e9ff; background: linear-gradient(155deg, #147898, #10233d 78%); }
+.fifa-card.special { color: #fff; background: linear-gradient(155deg, #be4d62, #381927 78%); }
+.fc-rating { font-size: 1rem; font-weight: 900; line-height: 1; }
+.fc-face { width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: .58rem; font-style: normal; font-weight: 800; }
+.fc-pos { font-size: .52rem; font-weight: 800; line-height: 1; }
+.fc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .48rem; line-height: 1.1; color: #fff; }
+.fc-rarity { position: absolute; inset-inline-end: 2px; top: 25px; writing-mode: vertical-rl; font-size: .39rem; font-weight: 900; letter-spacing: .02em; }
+.slot { width: 62px; }
+.slot .nm { max-width: 76px; margin-inline: auto; }
+.card-tabs { display: flex; gap: 5px; overflow-x: auto; padding: 5px 0 9px; }
+.card-tabs button { flex: 0 0 auto; min-height: 36px; padding: 5px 9px; font-size: .78rem; }
+.card-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.card-pick { width: 100%; min-height: 92px; display: flex; align-items: center; gap: 8px; padding: 7px; text-align: start; }
+.card-pick:disabled { opacity: .42; }
+.card-pick .fifa-card { flex: 0 0 50px; width: 50px; min-height: 68px; }
+.card-pick .fc-face { width: 20px; height: 20px; }
+.card-pick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: .75rem; }
+.card-pick-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rarity-pill { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; font-size: .68rem; font-weight: 800; }
+.rarity-pill.gold { color: #f5cf63; }
+.rarity-pill.silver { color: #cbd5e1; }
+.rarity-pill.bronze { color: #d89b69; }
+.rarity-pill.legend { color: #c28cff; }
+.rarity-pill.hero { color: #65d3f2; }
+.rarity-pill.special { color: #ff8b9c; }
+.training-row { display: flex; align-items: center; gap: 9px; }
+.training-row .mt { flex: 1; min-width: 0; }
+.training-row .train-action { flex: 0 0 auto; min-width: 108px; padding: 7px; font-size: .78rem; }
+.match-clock { font-variant-numeric: tabular-nums; font-size: .8rem; color: var(--ac); text-align: center; }
+.match-tools { margin: 8px 0; padding: 9px; border: 1px solid var(--bd); border-radius: 12px; background: var(--card); }
+.match-tools .row { margin: 6px 0 0; }
+.match-events { max-height: 235px; overflow: auto; padding-inline: 4px; }
+@media (max-width: 390px) {
+  .fifa-card { width: 51px; min-height: 69px; }
+  .fc-rating { font-size: .9rem; }
+  .fc-face { width: 21px; height: 21px; }
+  .slot { width: 55px; }
+  .card-picker { grid-template-columns: 1fr; }
+}

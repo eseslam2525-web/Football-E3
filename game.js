@@ -586,6 +586,7 @@ const show = (id) => {
     "splash",
     "home",
     "players",
+    "training",
     "settings",
     "game",
     "packs",
@@ -881,6 +882,18 @@ const currentGameState = () => {
   delete state.user;
   return state;
 };
+const normalizeUpgrades = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, raw]) => {
+      const index = Number(key);
+      if (!Number.isInteger(index) || index < 0 || index >= P.length || P[index].mk || !Number.isInteger(raw)) return [];
+      const max = Math.min(5, Math.max(0, 99 - P[index].r));
+      const level = Math.max(0, Math.min(max, raw));
+      return level ? [[index, level]] : [];
+    }),
+  );
+};
 const sendCloudSnapshot = () => {
   if (!authUser || !cloudReady) return;
   const snapshot = currentGameState();
@@ -953,12 +966,14 @@ const fresh = () => ({
   saves: [null, null, null, null],
   theme: "gold",
   speed: 70,
+  upgrades: {},
 });
 let G = fresh();
 try {
   const s = JSON.parse(localStorage.getItem(KEY));
   if (s && typeof s === "object" && !Array.isArray(s)) {
     G = { ...G, ...s };
+    G.upgrades = s.upgrades && typeof s.upgrades === "object" && !Array.isArray(s.upgrades) ? s.upgrades : {};
     G.redeemedCodes = Array.isArray(s.redeemedCodes)
       ? [
           ...new Set(
@@ -1732,7 +1747,9 @@ function play(opp, li, j) {
   }, speed);
 }
 function eff(p, pos) {
-  return p.pos.includes(pos) ? p.r : p.r - (pos == "GK" ? 30 : 10);
+  const index = P.indexOf(p);
+  const rating = index >= 0 && !p.mk ? p.r + (G.upgrades?.[index] || 0) : p.r;
+  return p.pos.includes(pos) ? rating : rating - (pos == "GK" ? 30 : 10);
 }
 const gD = (n) =>
   n == 1
@@ -2083,7 +2100,7 @@ $("auto").onclick = () => {
     const pos = F[fm][i][0];
     const c = own
       .filter((k) => !lu.includes(k) && P[k].pos.includes(pos))
-      .sort((a, b) => P[b].r - P[a].r)[0];
+      .sort((a, b) => playerRating(b) - playerRating(a))[0];
     if (c != null) lu[i] = c;
   });
   render();
@@ -2949,6 +2966,7 @@ function applyAccountData(data) {
   needsReauth = false;
   const source = data.state && typeof data.state === "object" ? data.state : {};
   G = { ...fresh(), ...source };
+  G.upgrades = normalizeUpgrades(source.upgrades);
   G.owned = Array.isArray(source.owned)
     ? [
         ...new Set(
@@ -3832,3 +3850,546 @@ document.querySelectorAll(".code-panel").forEach((form) => {
     say("تم تفعيل الكود: كل اللاعبين و10,000,000 كوين اتضافوا لحسابك.", true);
   });
 });
+
+
+/* ===== بطاقات FUT، تطوير OVR ومحرك المباراة المباشر ===== */
+G.upgrades = normalizeUpgrades(G.upgrades);
+const FUT_HERO_NAMES = new Set([
+  "ديفيد جينولا",
+  "إيدن هازارد",
+  "ريكاردو كواريسما",
+  "ماريو غوميز",
+  "ماريو ماندزوكيتش",
+  "دافور شوكر",
+  "باتريك كلويفرت",
+]);
+const FUT_HERO_IDS = new Set(
+  P.map((player, index) => (FUT_HERO_NAMES.has(player.n) ? index : -1)).filter(
+    (index) => index >= 0,
+  ),
+);
+const FUT_TIER_LABELS = {
+  all: "الكل",
+  gold: "Gold",
+  silver: "Silver",
+  bronze: "Bronze",
+  legend: "Legend",
+  hero: "Hero",
+  special: "خاص",
+};
+const playerRating = (index) => {
+  const player = P[index];
+  if (!player) return 0;
+  return player.mk ? player.r : Math.min(99, player.r + (G.upgrades?.[index] || 0));
+};
+const upgradeLimit = (index) =>
+  P[index]?.mk ? 0 : Math.min(5, Math.max(0, 99 - P[index].r));
+const playerTier = (index) => {
+  const player = P[index];
+  if (!player) return "bronze";
+  if (FUT_HERO_IDS.has(index)) return "hero";
+  if (LEG.has(player.n)) return "legend";
+  const rating = playerRating(index);
+  return rating >= 75 ? "gold" : rating >= 65 ? "silver" : "bronze";
+};
+const cardMarkup = (index, compact = false) => {
+  const player = P[index];
+  const tier = player.mk ? "special" : playerTier(index);
+  const rating = playerRating(index);
+  return `<div class="fifa-card ${tier}${compact ? " compact" : ""}"><b class="fc-rating">${rating}</b><i class="fc-face" style="background:${col(player.n)}">${ini(player.n)}</i><span class="fc-pos">${player.pos[0]}</span><strong class="fc-name">${escapeHTML(player.n)}</strong><span class="fc-rarity">${FUT_TIER_LABELS[tier]}</span></div>`;
+};
+const tierPill = (index) => {
+  const tier = P[index].mk ? "special" : playerTier(index);
+  return `<span class="rarity-pill ${tier}">${FUT_TIER_LABELS[tier]}</span>`;
+};
+const baseRenderWithCards = render;
+render = function () {
+  baseRenderWithCards();
+  const selected = lu.filter((index) => index != null);
+  document.querySelectorAll(".slot").forEach((slot) => {
+    const fieldIndex = Number(slot.dataset.i);
+    const playerIndex = lu[fieldIndex];
+    const position = F[fm][fieldIndex][0];
+    if (playerIndex == null) {
+      slot.setAttribute("aria-label", `اختيار ${L[position]}`);
+      return;
+    }
+    const player = P[playerIndex];
+    slot.innerHTML = `${cardMarkup(playerIndex)}<span class="nm">${escapeHTML(player.n)}</span>`;
+    slot.setAttribute(
+      "aria-label",
+      `${player.n}، ${FUT_TIER_LABELS[player.mk ? "special" : playerTier(playerIndex)]}، ${playerRating(playerIndex)} OVR. اضغط للتغيير`,
+    );
+  });
+  $("avg").textContent = selected.length
+    ? (selected.reduce((sum, index) => sum + playerRating(index), 0) / selected.length).toFixed(1)
+    : "–";
+};
+function open(i, selectedTier = "all") {
+  cur = i;
+  const position = F[fm][i][0];
+  const list = G.owned
+    .filter((index) => P[index]?.pos.includes(position))
+    .filter((index) => selectedTier === "all" || playerTier(index) === selectedTier)
+    .sort((a, b) => playerRating(b) - playerRating(a));
+  const tiers = ["all", "gold", "silver", "bronze", "legend", "hero"];
+  $("panel").innerHTML =
+    `<div class="top"><b>${L[position]} — اختر بطاقتك</b>${lu[i] != null ? '<button id="rm">إزالة</button>' : ""}</div>` +
+    `<div class="card-tabs" role="group" aria-label="تصفية حسب فئة البطاقة">${tiers
+      .map(
+        (tier) =>
+          `<button type="button" class="${tier === selectedTier ? "on" : ""}" data-tier="${tier}" aria-pressed="${tier === selectedTier}">${FUT_TIER_LABELS[tier]}</button>`,
+      )
+      .join("")}</div>` +
+    (list.length
+      ? `<div class="card-picker">${list
+          .map(
+            (index) =>
+              `<button type="button" class="card-pick" data-k="${index}" ${lu.includes(index) && lu[i] !== index ? "disabled" : ""}>${cardMarkup(index, true)}<span class="card-pick-copy"><strong>${escapeHTML(P[index].n)}</strong><span>${playerRating(index)} OVR · ${P[index].pos.join("/")}</span>${tierPill(index)}</span></button>`,
+          )
+          .join("")}</div>`
+      : '<p class="mut">אין לך بطاقة مملوكة من الفئة دي في المركز؛ افتح باكات أو اختار فئة تانية.</p>');
+  $("panel")
+    .querySelectorAll("[data-tier]")
+    .forEach((button) => (button.onclick = () => open(cur, button.dataset.tier)));
+  $("panel")
+    .querySelectorAll(".card-pick")
+    .forEach(
+      (button) =>
+        (button.onclick = () => {
+          lu[cur] = Number(button.dataset.k);
+          close();
+          render();
+          save();
+        }),
+    );
+  if ($("rm"))
+    $("rm").onclick = () => {
+      lu[cur] = null;
+      close();
+      render();
+      save();
+    };
+  $("sheet").classList.add("show");
+}
+function drawPlayers(q = "") {
+  const owned = new Set(G.owned);
+  const list = P.map((player, index) => [player, index])
+    .filter(([player]) => player.n.includes(q))
+    .sort((a, b) => playerRating(b[1]) - playerRating(a[1]));
+  $("pcount").textContent = `تملك ${G.owned.length} من ${P.length}`;
+  $("plist").innerHTML = list
+    .map(
+      ([player, index]) =>
+        `<div class="pr" style="opacity:${owned.has(index) ? 1 : 0.45}"><i class="av" style="background:${col(player.n)}">${ini(player.n)}</i><div class="mt">${escapeHTML(player.n)}<small>${player.pos.map((position) => L[position]).join(" / ")}${owned.has(index) ? " · ✓ معك" : ""} · +${G.upgrades[index] || 0} OVR</small></div>${tierPill(index)}<b style="color:var(--ac)">${playerRating(index)}</b></div>`,
+    )
+    .join("");
+}
+function drawTraining(query = "") {
+  const list = G.owned
+    .filter((index) => P[index]?.n.includes(query))
+    .sort((a, b) => playerRating(b) - playerRating(a));
+  $("training-list").innerHTML = list
+    .map((index) => {
+      const level = G.upgrades[index] || 0;
+      const max = upgradeLimit(index);
+      const cost = 120 + level * 80;
+      const disabled = !max || level >= max || G.coins < cost;
+      const label = !max || level >= max ? "وصل للحد" : `تطوير +1 · ${cost} 🪙`;
+      return `<div class="card training-row"><i class="av" style="background:${col(P[index].n)}">${ini(P[index].n)}</i><div class="mt"><b>${escapeHTML(P[index].n)}</b><small class="mut">${playerRating(index)} OVR · تطوير +${level}/${max} · ${FUT_TIER_LABELS[P[index].mk ? "special" : playerTier(index)]}</small></div><button type="button" class="train-action ${disabled ? "" : "pri"}" data-train="${index}" ${disabled ? "disabled" : ""}>${label}</button></div>`;
+    })
+    .join("");
+  $("training-list")
+    .querySelectorAll("[data-train]")
+    .forEach(
+      (button) =>
+        (button.onclick = () => {
+          const index = Number(button.dataset.train);
+          const level = G.upgrades[index] || 0;
+          const max = upgradeLimit(index);
+          const cost = 120 + level * 80;
+          if (!G.owned.includes(index) || level >= max || G.coins < cost) return;
+          G.coins -= cost;
+          G.upgrades[index] = level + 1;
+          save();
+          upd();
+          drawTraining($("training-search").value.trim());
+          drawPlayers($("psearch").value.trim());
+          render();
+        }),
+    );
+}
+$("bTraining").onclick = () => {
+  $("training-search").value = "";
+  drawTraining();
+  show("training");
+};
+$("training-search").oninput = (event) => drawTraining(event.target.value.trim());
+
+const MATCH_DURATION_MS = 30_000;
+const boundedRate = (value) => Math.max(0.15, Math.min(4.5, value));
+const tacticAdjustment = (value, quality) =>
+  value > 0 ? value * quality : value * (2 - quality);
+const expectedGoals = (attack, defense, attackTactic, defenseTactic, quality) =>
+  boundedRate(
+    1.35 *
+      Math.exp((attack.att - defense.def) / 11) *
+      Math.sqrt(attack.av / AV0) *
+      Math.sqrt(DV0 / defense.dv) *
+      (1 + (TD[attackTactic][2] - 3) * 0.07) *
+      (1 - (TD[defenseTactic][3] - 3) * 0.08) *
+      (1 + tacticAdjustment(tbn(attackTactic, defenseTactic), quality) * 0.05) *
+      quality,
+  );
+function duel(A, B) {
+  const events = [];
+  let a = 0;
+  let b = 0;
+  const power = [1, 1];
+  const yellows = [new Map(), new Map()];
+  const teams = [A, B];
+  for (let minute = 1; minute <= 90; minute++) {
+    for (let side = 0; side < 2; side++) {
+      const team = teams[side];
+      if (team.S?.length && Math.random() < 0.002) {
+        const victimIndex = Math.floor(Math.random() * team.S.length);
+        const [victim] = team.S.splice(victimIndex, 1);
+        power[side] *= 0.96;
+        events.push([minute, `🏥 ${victim.p.n} اتعرض لإصابة وخرج من المباراة`, 0]);
+      }
+      if (Math.random() < 0.00022) {
+        const victim = team.S?.length
+          ? team.S.splice(Math.floor(Math.random() * team.S.length), 1)[0]
+          : null;
+        power[side] *= 0.84;
+        events.push([minute, `🟥 ${victim?.p.n || "لاعب"} من ${team.n} اتطرد — يكمل المباراة بعشرة لاعبين`, 0]);
+      }
+    }
+    if (Math.random() < 0.012) {
+      const side = Math.random() < 0.5 ? 0 : 1;
+      const team = teams[side];
+      const player = team.S?.length
+        ? team.S[Math.floor(Math.random() * team.S.length)]?.p.n
+        : null;
+      if (player) {
+        const count = (yellows[side].get(player) || 0) + 1;
+        yellows[side].set(player, count);
+        if (count > 1) {
+          const playerIndex = team.S.findIndex((item) => item.p.n === player);
+          if (playerIndex >= 0) team.S.splice(playerIndex, 1);
+          power[side] *= 0.84;
+          events.push([minute, `🟨🟥 ${player} — إنذار ثانٍ وطرد`, 0]);
+        } else events.push([minute, `🟨 إنذار ${player}`, 0]);
+      } else events.push([minute, `🟨 إنذار على ${team.n}`, 0]);
+    }
+    const attackA = { ...A.pr, att: A.pr.att * power[0], def: A.pr.def * power[0] };
+    const attackB = { ...B.pr, att: B.pr.att * power[1], def: B.pr.def * power[1] };
+    const xa = expectedGoals(attackA, attackB, A.t, B.t, A.q) * (2 - power[1]);
+    const xb = expectedGoals(attackB, attackA, B.t, A.t, B.q) * (2 - power[0]);
+    if (Math.random() < xa / 90) {
+      a++;
+      events.push([minute, `⚽ هدف ${A.n}! سجّله ${pk(A.S) || "لاعبك"}`, 1]);
+    } else if (Math.random() < 0.03)
+      events.push([minute, `🎯 فرصة خطيرة لـ${A.n} والحارس يتصدى`, 0]);
+    if (Math.random() < xb / 90) {
+      b++;
+      const scorer = pk(B.S);
+      events.push([minute, `🥅 هدف ${B.n}` + (scorer ? `! سجّله ${scorer}` : ""), 2]);
+    } else if (Math.random() < 0.025)
+      events.push([minute, `🧤 ${B.n} يهدد المرمى والدفاع ينقذ الموقف`, 0]);
+  }
+  return { ev: events, a, b };
+}
+runLive = function (element, events, teamA, teamB, finish, footer, instant) {
+  clearInterval(timer);
+  const start = performance.now();
+  let minute = instant ? 89 : 0;
+  let skipRequested = false;
+  const draw = () => {
+    const ended = minute >= 90;
+    const visible = events.filter((event) => event[0] <= minute);
+    const scoreA = visible.filter((event) => event[2] === 1).length;
+    const scoreB = visible.filter((event) => event[2] === 2).length;
+    const lines = visible.map((event) => [event[0], event[1]]);
+    if (minute >= 45) lines.push([45, "⏸️ نهاية الشوط الأول"]);
+    lines.sort((a, b) => b[0] - a[0]);
+    element.innerHTML =
+      `<div class="sb">${escapeHTML(teamA)} ${scoreA} - ${scoreB} ${escapeHTML(teamB)}</div><div class="match-clock">${ended ? "انتهت المباراة" : `الدقيقة ${minute} من 90 · مدة العرض 30 ثانية`}</div>` +
+      (ended
+        ? footer(scoreA, scoreB)
+        : '<div style="text-align:center;margin-top:6px"><button id="skp">⏩ تخطي المباراة</button></div>') +
+      `<div class="match-events" style="margin-top:8px">${lines.map((line) => `<div class="lg">${line[0]}′ ${escapeHTML(line[1])}</div>`).join("")}</div>`;
+    const skip = element.querySelector("#skp");
+    if (skip) skip.onclick = () => { skipRequested = true; };
+  };
+  draw();
+  timer = setInterval(() => {
+    const next = instant || skipRequested
+      ? 90
+      : Math.min(90, Math.floor(((performance.now() - start) / MATCH_DURATION_MS) * 90));
+    if (next !== minute) {
+      minute = next;
+      if (minute >= 90) {
+        clearInterval(timer);
+        finish();
+      }
+      draw();
+    }
+  }, 100);
+};
+play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
+  clearInterval(timer);
+  const act = $("act");
+  if (act) act.innerHTML = "";
+  const live = $(liveId);
+  if (!live) return;
+  if (lu.includes(null)) {
+    live.innerHTML = '<div class="card">أكمل تشكيل الـ11 لاعب الأول.</div>';
+    return;
+  }
+  if (leagueIndex >= 0 && !G.tb[opponent[0]])
+    G.tb[opponent[0]] = { p: 0, pts: 0, gf: 0, ga: 0 };
+  const activeLineup = lu.slice();
+  const usedPlayers = new Set(lu);
+  const injuredSlots = new Set();
+  const redSlots = new Set();
+  const yellowCards = new Map();
+  const events = [];
+  let opponentPower = 1;
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+  let minute = 0;
+  let substitutions = 0;
+  let panelOpen = false;
+  let selectedSlot = null;
+  let selectedBenchPlayer = null;
+  let finished = false;
+  const opponentTactic = sty(opponent[0]);
+  const quality = G.cust ? G.cq || 1 : 1;
+  const squad = () =>
+    activeLineup
+      .map((index, slot) =>
+        index == null ? null : { p: P[index], s: F[fm][slot][0], index, slot },
+      )
+      .filter(Boolean);
+  const availableSlots = () =>
+    activeLineup
+      .map((index, slot) => ({ index, slot }))
+      .filter(({ index, slot }) => !redSlots.has(slot) && (index != null || injuredSlots.has(slot)));
+  const eligibleBench = (slot) => {
+    const position = F[fm][slot][0];
+    return G.owned.filter(
+      (index) => !usedPlayers.has(index) && P[index]?.pos.includes(position),
+    );
+  };
+  const endMessage = () => {
+    const result =
+      goalsFor > goalsAgainst ? "🏆 فزت!" : goalsFor === goalsAgainst ? "🤝 تعادل" : "😬 خسرت";
+    const injuries = events.filter((event) => event.kind === "injury").length;
+    const reds = events.filter((event) => event.kind === "red").length;
+    return `<div class="sb">${result}</div><div class="mut" style="text-align:center">تبديلات ${substitutions}/5 · إصابات ${injuries} · طرد ${reds} (أحداث هذه المباراة فقط)</div><div class="mut" style="text-align:center">أسلوب الخصم: ${T[opponentTactic]} (${tbn(tac, opponentTactic) > 0 ? "تكتيكك تفوق ✅" : tbn(tac, opponentTactic) < 0 ? "تكتيكه تفوق ❌" : "متعادل ➖"})</div>`;
+  };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (leagueIndex === -2) {
+      const worldCup = G.wc;
+      if (worldCup.st === "group") {
+        G.coins += goalsFor > goalsAgainst ? 100 : goalsFor === goalsAgainst ? 40 : 0;
+        rec2(worldCup.tb, ME, goalsFor, opponent[0], goalsAgainst);
+        worldCup.m++;
+        if (worldCup.m >= 3) {
+          const ranking = Object.keys(worldCup.tb).sort(
+            (left, right) =>
+              worldCup.tb[right].pts - worldCup.tb[left].pts ||
+              worldCup.tb[right].gf - worldCup.tb[right].ga - (worldCup.tb[left].gf - worldCup.tb[left].ga) ||
+              worldCup.tb[right].gf - worldCup.tb[left].gf,
+          );
+          if (ranking.indexOf(ME) < 2) {
+            worldCup.st = "ko";
+            worldCup.k = 0;
+            wcPick();
+          } else worldCup.st = "out";
+        }
+      } else {
+        let won = goalsFor > goalsAgainst;
+        if (goalsFor === goalsAgainst) {
+          const profile = prof(squad());
+          const chance = Math.max(0.3, Math.min(0.7, 0.5 + ((profile.att + profile.def) / 2 - opponent[1]) / 100));
+          won = Math.random() < chance;
+        }
+        if (won) {
+          G.coins += 200;
+          worldCup.k++;
+          if (worldCup.k >= 4) {
+            worldCup.st = "champ";
+            G.coins += 5000;
+          } else wcPick();
+        } else worldCup.st = "out";
+      }
+      save();
+      upd();
+      wcTop();
+      return;
+    }
+    if (leagueIndex < 0) {
+      if (typeof freeBtn === "function") freeBtn();
+      return;
+    }
+    const reward =
+      goalsFor > goalsAgainst
+        ? 60 + 10 * leagueIndex
+        : goalsFor === goalsAgainst
+          ? 25 + 5 * leagueIndex
+          : 10;
+    G.coins += reward;
+    rec(ME, goalsFor, opponent[0], goalsAgainst);
+    G.done.push(matchIndex);
+    aiRound(matchIndex);
+    if (G.done.length >= LG[LGS[leagueIndex]].length) {
+      const rank = ranked().findIndex((entry) => entry[0] === ME);
+      G.fin = { rank: rank + 1, q: rank < 1 };
+    }
+    save();
+    upd();
+    drawTb();
+  };
+  const processMinute = () => {
+    let active = squad();
+    if (active.length && Math.random() < 0.003) {
+      const victim = active[Math.floor(Math.random() * active.length)];
+      activeLineup[victim.slot] = null;
+      injuredSlots.add(victim.slot);
+      events.push({ minute, text: `🏥 ${victim.p.n} اتصاب وخرج؛ تقدر تعوّضه بتبديل`, kind: "injury" });
+    }
+    active = squad();
+    if (active.length && Math.random() < 0.00022) {
+      const victim = active[Math.floor(Math.random() * active.length)];
+      activeLineup[victim.slot] = null;
+      injuredSlots.delete(victim.slot);
+      redSlots.add(victim.slot);
+      events.push({ minute, text: `🟥 طرد ${victim.p.n} — فريقك يكمل بعشرة لاعبين`, kind: "red" });
+    }
+    const stillActive = squad();
+    if (stillActive.length && Math.random() < 0.012) {
+      const offender = stillActive[Math.floor(Math.random() * stillActive.length)];
+      const count = (yellowCards.get(offender.index) || 0) + 1;
+      yellowCards.set(offender.index, count);
+      if (count > 1) {
+        activeLineup[offender.slot] = null;
+        injuredSlots.delete(offender.slot);
+        redSlots.add(offender.slot);
+        events.push({ minute, text: `🟨🟥 ${offender.p.n} — إنذار ثانٍ وطرد`, kind: "red" });
+      } else events.push({ minute, text: `🟨 إنذار ${offender.p.n}`, kind: "yellow" });
+    }
+    if (Math.random() < 0.0025) {
+      opponentPower *= 0.96;
+      events.push({ minute, text: `🏥 إصابة لاعب من ${opponent[0]}`, kind: "opponent-injury" });
+    }
+    if (Math.random() < 0.00022) {
+      opponentPower *= 0.84;
+      events.push({ minute, text: `🟥 بطاقة حمراء على ${opponent[0]}`, kind: "opponent-red" });
+    }
+    const activeSquad = squad();
+    if (!activeSquad.length) return;
+    const profileA = prof(activeSquad);
+    const profileB = {
+      att: opponent[1] * opponentPower,
+      def: opponent[1] * opponentPower,
+      av: AV0,
+      dv: DV0,
+    };
+    const chanceA = expectedGoals(profileA, profileB, tac, opponentTactic, quality) / 90;
+    const chanceB = expectedGoals(profileB, profileA, opponentTactic, tac, 1) / 90;
+    if (Math.random() < chanceA) {
+      goalsFor++;
+      const scorer = pk(activeSquad);
+      events.push({ minute, text: `⚽ هدف لفريقك! سجّله ${scorer || "لاعبك"}`, kind: "goal-for" });
+    }
+    if (Math.random() < chanceB) {
+      goalsAgainst++;
+      events.push({ minute, text: `🥅 ${opponent[0]} يسجّل`, kind: "goal-against" });
+    }
+    if (minute === 45) events.push({ minute, text: "⏸️ نهاية الشوط الأول", kind: "break" });
+  };
+  const draw = () => {
+    const remaining = Math.max(0, Math.ceil((MATCH_DURATION_MS - (performance.now() - start)) / 1000));
+    const sortedEvents = events.slice(-30).sort((a, b) => b.minute - a.minute);
+    if (substitutions >= 5) panelOpen = false;
+    live.innerHTML =
+      `<div class="sb">فريقك ${goalsFor} - ${goalsAgainst} ${escapeHTML(opponent[0])}</div><div class="match-clock">الدقيقة ${minute}′ / 90 · الوقت ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}</div>` +
+      (!finished
+        ? `<div class="match-tools"><div class="row" style="align-items:center;justify-content:space-between"><b>التبديلات ${substitutions}/5</b><button id="sub-toggle" ${substitutions >= 5 ? "disabled" : ""}>${panelOpen ? "إخفاء التبديلات" : "إجراء تبديل"}</button></div>${panelOpen ? (() => {
+            const slots = availableSlots();
+            const slot = selectedSlot == null || !slots.some((item) => item.slot === selectedSlot) ? slots[0]?.slot : selectedSlot;
+            selectedSlot = slot ?? null;
+            const candidates = slot == null ? [] : eligibleBench(slot);
+            const replacement = candidates.includes(selectedBenchPlayer)
+              ? selectedBenchPlayer
+              : candidates[0] ?? null;
+            selectedBenchPlayer = replacement;
+            return slot == null
+              ? '<p class="mut">لا يوجد لاعب قابل للتبديل حاليًا.</p>'
+              : `<div class="row"><select id="sub-slot" aria-label="المركز المستبدل">${slots.map((item) => `<option value="${item.slot}" ${item.slot === slot ? "selected" : ""}>${item.index == null ? "تعويض مصاب" : "استبدال " + escapeHTML(P[item.index].n)} — ${L[F[fm][item.slot][0]]}</option>`).join("")}</select><select id="sub-player" aria-label="البديل">${candidates.map((index) => `<option value="${index}" ${index === replacement ? "selected" : ""}>${escapeHTML(P[index].n)} · ${playerRating(index)} OVR</option>`).join("")}</select><button id="sub-confirm" class="pri" ${!candidates.length ? "disabled" : ""}>تأكيد التبديل</button></div>${candidates.length ? "" : '<p class="mut">مافيش بديل مملوك ومناسب للمركز على الدكة.</p>'}`;
+          })() : '<div class="mut">الحد الأقصى 5 تبديلات. الإصابات والطرد يخرجون اللاعب من هذه المباراة فقط.</div>'}</div>`
+        : endMessage()) +
+      `<div class="match-events">${sortedEvents.map((event) => `<div class="lg">${event.minute}′ ${escapeHTML(event.text)}</div>`).join("")}</div>`;
+    const toggle = live.querySelector("#sub-toggle");
+    if (toggle) toggle.onclick = () => { panelOpen = !panelOpen; draw(); };
+    const slotSelect = live.querySelector("#sub-slot");
+    if (slotSelect) slotSelect.onchange = (event) => { selectedSlot = Number(event.target.value); selectedBenchPlayer = null; draw(); };
+    const playerSelect = live.querySelector("#sub-player");
+    if (playerSelect) playerSelect.onchange = (event) => { selectedBenchPlayer = Number(event.target.value); };
+    const confirm = live.querySelector("#sub-confirm");
+    if (confirm)
+      confirm.onclick = () => {
+        const slot = Number(live.querySelector("#sub-slot")?.value);
+        const replacement = selectedBenchPlayer ?? Number(live.querySelector("#sub-player")?.value);
+        if (!Number.isInteger(slot) || !G.owned.includes(replacement) || !eligibleBench(slot).includes(replacement) || substitutions >= 5) return;
+        const outgoing = activeLineup[slot];
+        activeLineup[slot] = replacement;
+        usedPlayers.add(replacement);
+        selectedBenchPlayer = null;
+        injuredSlots.delete(slot);
+        substitutions++;
+        events.push({ minute, text: `🔄 تبديل: ${outgoing == null ? "تعويض الإصابة" : P[outgoing].n} ← ${P[replacement].n}`, kind: "substitution" });
+        draw();
+      };
+  };
+  const start = performance.now();
+  let processedMinute = 0;
+  draw();
+  timer = setInterval(() => {
+    const target = Math.min(90, Math.floor(((performance.now() - start) / MATCH_DURATION_MS) * 90));
+    if (target <= processedMinute) return;
+    while (processedMinute < target) {
+      minute = ++processedMinute;
+      processMinute();
+    }
+    if (minute >= 90) {
+      clearInterval(timer);
+      finish();
+    }
+    draw();
+  }, 100);
+};
+render();
+/* ===== نهاية ميزات البطاقات والتدريب والمباراة ===== */
+
+
+/* كأس العالم يستخدم محرك المباراة الحي نفسه، بما فيه التبديلات والإصابات والطرد. */
+wcPlay = function () {
+  const worldCup = G.wc;
+  if (!worldCup) return;
+  if (lu.includes(null)) {
+    $("wclive").innerHTML = '<div class="card">أكمل التشكيل أولًا.</div>';
+    return;
+  }
+  const opponent =
+    worldCup.st === "group"
+      ? NT.find((team) => team[0] === worldCup.g[worldCup.m])
+      : worldCup.opp;
+  if (!opponent) return;
+  if ($("wcgo")) $("wcgo").disabled = true;
+  play(opponent, -2, -2, "wclive");
+};
