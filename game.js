@@ -894,6 +894,17 @@ const normalizeUpgrades = (value) => {
     }),
   );
 };
+const normalizeSitOut = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, raw]) => {
+      const index = Number(key);
+      return Number.isInteger(index) && index >= 0 && index < P.length && raw === 1
+        ? [[index, 1]]
+        : [];
+    }),
+  );
+};
 const sendCloudSnapshot = () => {
   if (!authUser || !cloudReady) return;
   const snapshot = currentGameState();
@@ -967,6 +978,7 @@ const fresh = () => ({
   theme: "gold",
   speed: 70,
   upgrades: {},
+  sitOut: {},
 });
 let G = fresh();
 try {
@@ -974,6 +986,7 @@ try {
   if (s && typeof s === "object" && !Array.isArray(s)) {
     G = { ...G, ...s };
     G.upgrades = s.upgrades && typeof s.upgrades === "object" && !Array.isArray(s.upgrades) ? s.upgrades : {};
+    G.sitOut = normalizeSitOut(s.sitOut);
     G.redeemedCodes = Array.isArray(s.redeemedCodes)
       ? [
           ...new Set(
@@ -2099,7 +2112,7 @@ $("auto").onclick = () => {
   order.forEach(([i]) => {
     const pos = F[fm][i][0];
     const c = own
-      .filter((k) => !lu.includes(k) && P[k].pos.includes(pos))
+      .filter((k) => !lu.includes(k) && !isSittingOut(k) && P[k].pos.includes(pos))
       .sort((a, b) => playerRating(b) - playerRating(a))[0];
     if (c != null) lu[i] = c;
   });
@@ -2967,6 +2980,7 @@ function applyAccountData(data) {
   const source = data.state && typeof data.state === "object" ? data.state : {};
   G = { ...fresh(), ...source };
   G.upgrades = normalizeUpgrades(source.upgrades);
+  G.sitOut = normalizeSitOut(source.sitOut);
   G.owned = Array.isArray(source.owned)
     ? [
         ...new Set(
@@ -3854,6 +3868,7 @@ document.querySelectorAll(".code-panel").forEach((form) => {
 
 /* ===== بطاقات FUT، تطوير OVR ومحرك المباراة المباشر ===== */
 G.upgrades = normalizeUpgrades(G.upgrades);
+G.sitOut = normalizeSitOut(G.sitOut);
 const FUT_HERO_NAMES = new Set([
   "ديفيد جينولا",
   "إيدن هازارد",
@@ -3884,6 +3899,7 @@ const playerRating = (index) => {
 };
 const upgradeLimit = (index) =>
   P[index]?.mk ? 0 : Math.min(5, Math.max(0, 99 - P[index].r));
+const isSittingOut = (index) => !!G.sitOut?.[index];
 const playerTier = (index) => {
   const player = P[index];
   if (!player) return "bronze";
@@ -3945,7 +3961,7 @@ function open(i, selectedTier = "all") {
       ? `<div class="card-picker">${list
           .map(
             (index) =>
-              `<button type="button" class="card-pick" data-k="${index}" ${lu.includes(index) && lu[i] !== index ? "disabled" : ""}>${cardMarkup(index, true)}<span class="card-pick-copy"><strong>${escapeHTML(P[index].n)}</strong><span>${playerRating(index)} OVR · ${P[index].pos.join("/")}</span>${tierPill(index)}</span></button>`,
+              `<button type="button" class="card-pick" data-k="${index}" ${isSittingOut(index) || (lu.includes(index) && lu[i] !== index) ? "disabled" : ""}>${cardMarkup(index, true)}<span class="card-pick-copy"><strong>${escapeHTML(P[index].n)}</strong><span>${playerRating(index)} OVR · ${P[index].pos.join("/")}</span>${isSittingOut(index) ? '<span class="mut">راحة مباراة</span>' : tierPill(index)}</span></button>`,
           )
           .join("")}</div>`
       : '<p class="mut">אין לך بطاقة مملوكة من الفئة دي في المركز؛ افتح باكات أو اختار فئة تانية.</p>');
@@ -3981,7 +3997,7 @@ function drawPlayers(q = "") {
   $("plist").innerHTML = list
     .map(
       ([player, index]) =>
-        `<div class="pr" style="opacity:${owned.has(index) ? 1 : 0.45}"><i class="av" style="background:${col(player.n)}">${ini(player.n)}</i><div class="mt">${escapeHTML(player.n)}<small>${player.pos.map((position) => L[position]).join(" / ")}${owned.has(index) ? " · ✓ معك" : ""} · +${G.upgrades[index] || 0} OVR</small></div>${tierPill(index)}<b style="color:var(--ac)">${playerRating(index)}</b></div>`,
+        `<div class="pr" style="opacity:${owned.has(index) ? 1 : 0.45}"><i class="av" style="background:${col(player.n)}">${ini(player.n)}</i><div class="mt">${escapeHTML(player.n)}<small>${player.pos.map((position) => L[position]).join(" / ")}${owned.has(index) ? " · ✓ معك" : ""} · +${G.upgrades[index] || 0} OVR${isSittingOut(index) ? " · راحة مباراة" : ""}</small></div>${tierPill(index)}<b style="color:var(--ac)">${playerRating(index)}</b></div>`,
     )
     .join("");
 }
@@ -4051,13 +4067,13 @@ function duel(A, B) {
   for (let minute = 1; minute <= 90; minute++) {
     for (let side = 0; side < 2; side++) {
       const team = teams[side];
-      if (team.S?.length && Math.random() < 0.002) {
+      if (team.S?.length && Math.random() < 0.0006) {
         const victimIndex = Math.floor(Math.random() * team.S.length);
         const [victim] = team.S.splice(victimIndex, 1);
         power[side] *= 0.96;
         events.push([minute, `🏥 ${victim.p.n} اتعرض لإصابة وخرج من المباراة`, 0]);
       }
-      if (Math.random() < 0.00022) {
+      if (Math.random() < 0.00008) {
         const victim = team.S?.length
           ? team.S.splice(Math.floor(Math.random() * team.S.length), 1)[0]
           : null;
@@ -4065,7 +4081,7 @@ function duel(A, B) {
         events.push([minute, `🟥 ${victim?.p.n || "لاعب"} من ${team.n} اتطرد — يكمل المباراة بعشرة لاعبين`, 0]);
       }
     }
-    if (Math.random() < 0.012) {
+    if (Math.random() < 0.006) {
       const side = Math.random() < 0.5 ? 0 : 1;
       const team = teams[side];
       const player = team.S?.length
@@ -4151,7 +4167,10 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     G.tb[opponent[0]] = { p: 0, pts: 0, gf: 0, ga: 0 };
   const activeLineup = lu.slice();
   const usedPlayers = new Set(lu);
+  const sitOutAtStart = new Set(Object.keys(G.sitOut).map(Number));
   const injuredSlots = new Set();
+  const suspendedSlots = new Set();
+  const requiredSlots = new Set();
   const redSlots = new Set();
   const yellowCards = new Map();
   const events = [];
@@ -4160,10 +4179,24 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   let goalsAgainst = 0;
   let minute = 0;
   let substitutions = 0;
+  let createdSitOut = false;
   let panelOpen = false;
   let selectedSlot = null;
   let selectedBenchPlayer = null;
+  let pauseStartedAt = null;
+  let pausedDuration = 0;
   let finished = false;
+  activeLineup.forEach((index, slot) => {
+    if (isSittingOut(index)) {
+      activeLineup[slot] = null;
+      suspendedSlots.add(slot);
+      requiredSlots.add(slot);
+    }
+  });
+  if (requiredSlots.size) {
+    panelOpen = true;
+    selectedSlot = requiredSlots.values().next().value;
+  }
   const opponentTactic = sty(opponent[0]);
   const quality = G.cust ? G.cq || 1 : 1;
   const squad = () =>
@@ -4175,12 +4208,16 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   const availableSlots = () =>
     activeLineup
       .map((index, slot) => ({ index, slot }))
-      .filter(({ index, slot }) => !redSlots.has(slot) && (index != null || injuredSlots.has(slot)));
+      .filter(({ index, slot }) =>
+        requiredSlots.size
+          ? requiredSlots.has(slot)
+          : !redSlots.has(slot) && index != null,
+      );
   const eligibleBench = (slot) => {
     const position = F[fm][slot][0];
-    return G.owned.filter(
-      (index) => !usedPlayers.has(index) && P[index]?.pos.includes(position),
-    );
+    const candidates = G.owned.filter((index) => !usedPlayers.has(index) && !isSittingOut(index));
+    const matching = candidates.filter((index) => P[index]?.pos.includes(position));
+    return matching.length ? matching : candidates;
   };
   const endMessage = () => {
     const result =
@@ -4192,6 +4229,8 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   const finish = () => {
     if (finished) return;
     finished = true;
+    sitOutAtStart.forEach((index) => delete G.sitOut[index]);
+    if (sitOutAtStart.size || createdSitOut) save();
     if (leagueIndex === -2) {
       const worldCup = G.wc;
       if (worldCup.st === "group") {
@@ -4256,22 +4295,35 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   };
   const processMinute = () => {
     let active = squad();
-    if (active.length && Math.random() < 0.003) {
-      const victim = active[Math.floor(Math.random() * active.length)];
+    const injuryCandidates =
+      substitutions < 5 ? active.filter((player) => eligibleBench(player.slot).length) : [];
+    if (injuryCandidates.length && Math.random() < 0.0008) {
+      const victim = injuryCandidates[Math.floor(Math.random() * injuryCandidates.length)];
       activeLineup[victim.slot] = null;
       injuredSlots.add(victim.slot);
-      events.push({ minute, text: `🏥 ${victim.p.n} اتصاب وخرج؛ تقدر تعوّضه بتبديل`, kind: "injury" });
+      requiredSlots.add(victim.slot);
+      selectedSlot = victim.slot;
+      panelOpen = true;
+      pauseStartedAt = performance.now();
+      G.sitOut[victim.index] = 1;
+      createdSitOut = true;
+      save();
+      events.push({ minute, text: `🏥 ${victim.p.n} اتصاب وخرج؛ المباراة متوقفة حتى استبداله`, kind: "injury" });
+      return;
     }
     active = squad();
-    if (active.length && Math.random() < 0.00022) {
+    if (active.length && Math.random() < 0.00008) {
       const victim = active[Math.floor(Math.random() * active.length)];
       activeLineup[victim.slot] = null;
       injuredSlots.delete(victim.slot);
       redSlots.add(victim.slot);
+      G.sitOut[victim.index] = 1;
+      createdSitOut = true;
+      save();
       events.push({ minute, text: `🟥 طرد ${victim.p.n} — فريقك يكمل بعشرة لاعبين`, kind: "red" });
     }
     const stillActive = squad();
-    if (stillActive.length && Math.random() < 0.012) {
+    if (stillActive.length && Math.random() < 0.006) {
       const offender = stillActive[Math.floor(Math.random() * stillActive.length)];
       const count = (yellowCards.get(offender.index) || 0) + 1;
       yellowCards.set(offender.index, count);
@@ -4279,14 +4331,17 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
         activeLineup[offender.slot] = null;
         injuredSlots.delete(offender.slot);
         redSlots.add(offender.slot);
+        G.sitOut[offender.index] = 1;
+        createdSitOut = true;
+        save();
         events.push({ minute, text: `🟨🟥 ${offender.p.n} — إنذار ثانٍ وطرد`, kind: "red" });
       } else events.push({ minute, text: `🟨 إنذار ${offender.p.n}`, kind: "yellow" });
     }
-    if (Math.random() < 0.0025) {
+    if (Math.random() < 0.001) {
       opponentPower *= 0.96;
       events.push({ minute, text: `🏥 إصابة لاعب من ${opponent[0]}`, kind: "opponent-injury" });
     }
-    if (Math.random() < 0.00022) {
+    if (Math.random() < 0.00008) {
       opponentPower *= 0.84;
       events.push({ minute, text: `🟥 بطاقة حمراء على ${opponent[0]}`, kind: "opponent-red" });
     }
@@ -4313,13 +4368,19 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     if (minute === 45) events.push({ minute, text: "⏸️ نهاية الشوط الأول", kind: "break" });
   };
   const draw = () => {
-    const remaining = Math.max(0, Math.ceil((MATCH_DURATION_MS - (performance.now() - start)) / 1000));
+    const now = performance.now();
+    const elapsed = now - start - pausedDuration - (pauseStartedAt === null ? 0 : now - pauseStartedAt);
+    const remaining = Math.max(0, Math.ceil((MATCH_DURATION_MS - elapsed) / 1000));
+    const clockText =
+      pauseStartedAt !== null
+        ? "متوقفة — بدّل اللاعب المصاب للمتابعة"
+        : `الدقيقة ${minute}′ / 90 · الوقت ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
     const sortedEvents = events.slice(-30).sort((a, b) => b.minute - a.minute);
     if (substitutions >= 5) panelOpen = false;
     live.innerHTML =
-      `<div class="sb">فريقك ${goalsFor} - ${goalsAgainst} ${escapeHTML(opponent[0])}</div><div class="match-clock">الدقيقة ${minute}′ / 90 · الوقت ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}</div>` +
+      `<div class="sb">فريقك ${goalsFor} - ${goalsAgainst} ${escapeHTML(opponent[0])}</div><div class="match-clock">${clockText}</div>` +
       (!finished
-        ? `<div class="match-tools"><div class="row" style="align-items:center;justify-content:space-between"><b>التبديلات ${substitutions}/5</b><button id="sub-toggle" ${substitutions >= 5 ? "disabled" : ""}>${panelOpen ? "إخفاء التبديلات" : "إجراء تبديل"}</button></div>${panelOpen ? (() => {
+        ? `<div class="match-tools"><div class="row" style="align-items:center;justify-content:space-between"><b>التبديلات ${substitutions}/5</b><button id="sub-toggle" ${substitutions >= 5 || requiredSlots.size ? "disabled" : ""}>${requiredSlots.size ? "استبدل الغائب للمتابعة" : panelOpen ? "إخفاء التبديلات" : "إجراء تبديل"}</button></div>${requiredSlots.size ? '<p class="mut">المباراة متوقفة؛ استبدل كل لاعب مصاب أو موقوف ظاهر هنا لاستكمالها.</p>' : ""}${panelOpen ? (() => {
             const slots = availableSlots();
             const slot = selectedSlot == null || !slots.some((item) => item.slot === selectedSlot) ? slots[0]?.slot : selectedSlot;
             selectedSlot = slot ?? null;
@@ -4330,12 +4391,12 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
             selectedBenchPlayer = replacement;
             return slot == null
               ? '<p class="mut">لا يوجد لاعب قابل للتبديل حاليًا.</p>'
-              : `<div class="row"><select id="sub-slot" aria-label="المركز المستبدل">${slots.map((item) => `<option value="${item.slot}" ${item.slot === slot ? "selected" : ""}>${item.index == null ? "تعويض مصاب" : "استبدال " + escapeHTML(P[item.index].n)} — ${L[F[fm][item.slot][0]]}</option>`).join("")}</select><select id="sub-player" aria-label="البديل">${candidates.map((index) => `<option value="${index}" ${index === replacement ? "selected" : ""}>${escapeHTML(P[index].n)} · ${playerRating(index)} OVR</option>`).join("")}</select><button id="sub-confirm" class="pri" ${!candidates.length ? "disabled" : ""}>تأكيد التبديل</button></div>${candidates.length ? "" : '<p class="mut">مافيش بديل مملوك ومناسب للمركز على الدكة.</p>'}`;
+              : `<div class="row"><select id="sub-slot" aria-label="المركز المستبدل">${slots.map((item) => `<option value="${item.slot}" ${item.slot === slot ? "selected" : ""}>${item.index == null ? injuredSlots.has(item.slot) ? "تعويض إصابة — إلزامي" : "تعويض غياب — إلزامي" : "استبدال " + escapeHTML(P[item.index].n)} — ${L[F[fm][item.slot][0]]}</option>`).join("")}</select><select id="sub-player" aria-label="البديل">${candidates.map((index) => `<option value="${index}" ${index === replacement ? "selected" : ""}>${escapeHTML(P[index].n)} · ${playerRating(index)} OVR</option>`).join("")}</select><button id="sub-confirm" class="pri" ${!candidates.length ? "disabled" : ""}>تأكيد التبديل</button></div>${candidates.length ? "" : '<p class="mut">مافيش بديل مملوك؛ المباراة تفضل متوقفة لحد ما يبقى فيه لاعب متاح للتبديل.</p>'}`;
           })() : '<div class="mut">الحد الأقصى 5 تبديلات. الإصابات والطرد يخرجون اللاعب من هذه المباراة فقط.</div>'}</div>`
         : endMessage()) +
       `<div class="match-events">${sortedEvents.map((event) => `<div class="lg">${event.minute}′ ${escapeHTML(event.text)}</div>`).join("")}</div>`;
     const toggle = live.querySelector("#sub-toggle");
-    if (toggle) toggle.onclick = () => { panelOpen = !panelOpen; draw(); };
+    if (toggle) toggle.onclick = () => { if (requiredSlots.size) return; panelOpen = !panelOpen; draw(); };
     const slotSelect = live.querySelector("#sub-slot");
     if (slotSelect) slotSelect.onchange = (event) => { selectedSlot = Number(event.target.value); selectedBenchPlayer = null; draw(); };
     const playerSelect = live.querySelector("#sub-player");
@@ -4345,28 +4406,44 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
       confirm.onclick = () => {
         const slot = Number(live.querySelector("#sub-slot")?.value);
         const replacement = selectedBenchPlayer ?? Number(live.querySelector("#sub-player")?.value);
-        if (!Number.isInteger(slot) || !G.owned.includes(replacement) || !eligibleBench(slot).includes(replacement) || substitutions >= 5) return;
+        const returningFromRest = suspendedSlots.has(slot);
+        if (!Number.isInteger(slot) || !G.owned.includes(replacement) || !eligibleBench(slot).includes(replacement) || (!returningFromRest && substitutions >= 5)) return;
         const outgoing = activeLineup[slot];
+        const outgoingName = outgoing == null ? (injuredSlots.has(slot) ? "المصاب" : suspendedSlots.has(slot) ? "الموقوف" : "اللاعب الغائب") : P[outgoing].n;
         activeLineup[slot] = replacement;
         usedPlayers.add(replacement);
         selectedBenchPlayer = null;
         injuredSlots.delete(slot);
-        substitutions++;
-        events.push({ minute, text: `🔄 تبديل: ${outgoing == null ? "تعويض الإصابة" : P[outgoing].n} ← ${P[replacement].n}`, kind: "substitution" });
+        suspendedSlots.delete(slot);
+        requiredSlots.delete(slot);
+        if (!returningFromRest) substitutions++;
+        events.push({ minute, text: `🔄 تبديل: ${outgoingName} ← ${P[replacement].n}`, kind: "substitution" });
+        if (requiredSlots.size === 0 && pauseStartedAt !== null) {
+          pausedDuration += performance.now() - pauseStartedAt;
+          pauseStartedAt = null;
+        }
         draw();
       };
   };
   const start = performance.now();
+  if (requiredSlots.size) pauseStartedAt = start;
   let processedMinute = 0;
   draw();
   timer = setInterval(() => {
-    const target = Math.min(90, Math.floor(((performance.now() - start) / MATCH_DURATION_MS) * 90));
-    if (target <= processedMinute) return;
-    while (processedMinute < target) {
-      minute = ++processedMinute;
-      processMinute();
+    if (pauseStartedAt !== null) {
+      draw();
+      return;
     }
-    if (minute >= 90) {
+    const elapsed = performance.now() - start - pausedDuration;
+    const target = Math.min(90, Math.floor((elapsed / MATCH_DURATION_MS) * 90));
+    if (target > processedMinute) {
+      while (processedMinute < target) {
+        minute = ++processedMinute;
+        processMinute();
+        if (pauseStartedAt !== null) break;
+      }
+    }
+    if (minute >= 90 && pauseStartedAt === null) {
       clearInterval(timer);
       finish();
     }
