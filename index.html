@@ -32,6 +32,25 @@
       </div>
       <div class="clap">👏👏👏</div>
       <div class="mut" style="margin-top: 14px">اضغط للمتابعة</div>
+      <button class="code-toggle" type="button">كودك</button>
+      <form class="code-panel" hidden>
+        <label for="splashCode">اكتب الكود</label>
+        <input
+          id="splashCode"
+          class="s"
+          data-code-input
+          dir="ltr"
+          autocomplete="off"
+          placeholder="eses2525 e3"
+        />
+        <button type="submit">تفعيل الكود</button>
+        <p
+          class="code-message"
+          data-code-message
+          role="status"
+          aria-live="polite"
+        ></p>
+      </form>
     </div>
     <div id="home" hidden>
       <h1 style="font-size: 1.7rem">⚽ أفضل تشكيل تاريخي</h1>
@@ -42,6 +61,25 @@
       <p id="saveStatus" class="mut" role="status" aria-live="polite">
         يُحفظ تقدمك تلقائيًا على هذا الجهاز
       </p>
+      <button class="code-toggle big" type="button">كودك</button>
+      <form class="code-panel" hidden>
+        <label for="homeCode">اكتب الكود</label>
+        <input
+          id="homeCode"
+          class="s"
+          data-code-input
+          dir="ltr"
+          autocomplete="off"
+          placeholder="eses2525 e3"
+        />
+        <button type="submit">تفعيل الكود</button>
+        <p
+          class="code-message"
+          data-code-message
+          role="status"
+          aria-live="polite"
+        ></p>
+      </form>
       <p class="sub">كوّن تشكيلتك الأسطورية وواجه أي فريق في العالم</p>
       <button class="pri big" id="bStart">ابدأ العب</button>
       <button class="big" id="bFree">🌍 مباراة ودية ضد أي فريق</button>

@@ -944,6 +944,7 @@ const flushCloudSave = async () => {
 };
 const fresh = () => ({
   coins: 500,
+  redeemedCodes: [],
   owned: Array.from({ length: 31 }, (_, i) => st0 + i),
   lg: 0,
   played: {},
@@ -958,6 +959,15 @@ try {
   const s = JSON.parse(localStorage.getItem(KEY));
   if (s && typeof s === "object" && !Array.isArray(s)) {
     G = { ...G, ...s };
+    G.redeemedCodes = Array.isArray(s.redeemedCodes)
+      ? [
+          ...new Set(
+            s.redeemedCodes.filter(
+              (code) => typeof code === "string" && code.length <= 40,
+            ),
+          ),
+        ]
+      : [];
     const validOwned = Array.isArray(s.owned)
       ? [
           ...new Set(
@@ -1347,6 +1357,189 @@ const RN = [
 P.slice(st0).forEach((p, i) => {
   p.n = RN[i][0];
   p.r = RN[i][1];
+});
+// EA FC 27 base OVRs and FUT.GG FC 27 Base Icon OVRs; only verified name matches are included.
+const FC27_OVR_BY_INDEX = {
+  1: 92,
+  2: 84,
+  3: 90,
+  4: 89,
+  6: 91,
+  7: 89,
+  8: 89,
+  9: 89,
+  10: 93,
+  11: 90,
+  12: 89,
+  13: 78,
+  15: 93,
+  16: 90,
+  18: 91,
+  19: 90,
+  20: 89,
+  21: 89,
+  23: 90,
+  24: 80,
+  25: 90,
+  26: 89,
+  27: 88,
+  28: 85,
+  30: 94,
+  31: 92,
+  32: 91,
+  34: 83,
+  35: 89,
+  36: 89,
+  37: 95,
+  38: 93,
+  39: 88,
+  40: 90,
+  41: 86,
+  42: 95,
+  43: 85,
+  44: 94,
+  45: 93,
+  46: 93,
+  47: 90,
+  48: 91,
+  50: 91,
+  51: 91,
+  53: 92,
+  54: 93,
+  55: 94,
+  56: 90,
+  57: 85,
+  58: 88,
+  59: 91,
+  60: 91,
+  61: 92,
+  62: 90,
+  63: 89,
+  64: 90,
+  65: 90,
+  66: 87,
+  68: 89,
+  69: 88,
+  70: 87,
+  71: 89,
+  72: 89,
+  73: 86,
+  74: 86,
+  76: 90,
+  77: 89,
+  78: 88,
+  79: 89,
+  80: 89,
+  81: 83,
+  88: 84,
+  89: 89,
+  92: 79,
+  93: 89,
+  94: 91,
+  96: 88,
+  97: 88,
+  98: 88,
+  100: 90,
+  102: 89,
+  103: 89,
+  104: 91,
+  107: 89,
+  108: 83,
+  109: 84,
+  110: 85,
+  111: 87,
+  112: 86,
+  113: 87,
+  115: 80,
+  116: 84,
+  117: 84,
+  118: 84,
+  119: 85,
+  120: 89,
+  121: 88,
+  125: 74,
+  128: 67,
+  129: 73,
+  165: 89,
+  168: 82,
+  169: 89,
+  170: 90,
+  171: 88,
+  175: 87,
+  176: 86,
+  177: 81,
+  178: 76,
+  179: 79,
+  181: 71,
+  182: 83,
+  185: 84,
+  186: 85,
+  187: 81,
+  188: 80,
+  189: 80,
+  190: 80,
+  191: 80,
+  197: 82,
+  199: 85,
+  201: 77,
+  202: 79,
+  204: 81,
+  205: 78,
+  209: 76,
+  211: 77,
+  212: 81,
+  213: 90,
+  214: 87,
+  216: 84,
+  217: 84,
+  219: 77,
+  221: 80,
+  229: 80,
+  230: 81,
+  231: 90,
+  232: 82,
+  233: 79,
+  237: 78,
+  242: 78,
+  246: 72,
+  249: 91,
+  251: 89,
+  252: 89,
+  253: 89,
+  254: 90,
+  256: 88,
+  257: 89,
+  258: 88,
+  259: 76,
+  260: 90,
+  261: 88,
+  264: 89,
+  265: 91,
+  268: 87,
+  269: 88,
+  270: 84,
+  271: 85,
+  272: 81,
+  273: 79,
+  280: 88,
+  281: 89,
+  282: 88,
+  286: 90,
+  287: 89,
+  288: 88,
+  293: 71,
+  295: 81,
+  296: 76,
+  297: 79,
+  299: 81,
+  302: 74,
+  306: 81,
+  312: 75,
+};
+Object.entries(FC27_OVR_BY_INDEX).forEach(([index, rating]) => {
+  if (P[Number(index)] && P[Number(index)].n !== "اسلام عطية") {
+    P[Number(index)].r = rating;
+  }
 });
 const ME = "فريقك";
 function ensureSeason() {
@@ -3586,3 +3779,56 @@ upd();
 render();
 drawSaves();
 void restoreAccountSession();
+
+const REWARD_CODE = "eses2525 e3";
+document.querySelectorAll(".code-toggle").forEach((button) => {
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const panel = button.nextElementSibling;
+    if (!panel || !panel.classList.contains("code-panel")) return;
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) panel.querySelector("[data-code-input]")?.focus();
+  });
+  button.addEventListener("keydown", (event) => event.stopPropagation());
+});
+document.querySelectorAll(".code-panel").forEach((form) => {
+  form.addEventListener("click", (event) => event.stopPropagation());
+  form.addEventListener("keydown", (event) => event.stopPropagation());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const input = form.querySelector("[data-code-input]");
+    const message = form.querySelector("[data-code-message]");
+    const code = String(input?.value || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+    const say = (text, ok = false) => {
+      if (!message) return;
+      message.textContent = text;
+      message.dataset.kind = ok ? "success" : "error";
+    };
+    if (code !== REWARD_CODE) {
+      say("الكود غير صحيح؛ راجع كتابته وحاول تاني.");
+      return;
+    }
+    G.redeemedCodes = Array.isArray(G.redeemedCodes) ? G.redeemedCodes : [];
+    if (G.redeemedCodes.includes(REWARD_CODE)) {
+      say("الكود اتستخدم قبل كده على ملف الحفظ ده.");
+      return;
+    }
+    const balance = Math.max(0, Math.floor(Number(G.coins) || 0));
+    if (balance + 10_000_000 > 1_000_000_000) {
+      say("رصيدك قريب من الحد الأعلى؛ اصرف جزءًا منه ثم جرّب تفعيل الكود.");
+      return;
+    }
+    G.owned = P.map((_, index) => index);
+    G.coins = balance + 10_000_000;
+    G.redeemedCodes.push(REWARD_CODE);
+    save();
+    upd();
+    if (input) input.value = "";
+    say("تم تفعيل الكود: كل اللاعبين و10,000,000 كوين اتضافوا لحسابك.", true);
+  });
+});

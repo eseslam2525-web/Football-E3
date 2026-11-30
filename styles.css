@@ -297,6 +297,46 @@ select {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   object-fit: contain;
 }
+.code-toggle {
+  border: 1px solid var(--ac);
+  color: var(--ac);
+  font: inherit;
+  font-weight: 800;
+  padding: 10px 24px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.code-panel {
+  width: min(440px, 100%);
+  padding: 12px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--card);
+}
+.code-panel label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+.code-panel input.s {
+  margin-bottom: 8px;
+  text-align: left;
+}
+.code-panel button[type="submit"] {
+  width: 100%;
+}
+.code-message {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  color: var(--mut);
+}
+.code-message[data-kind="success"] {
+  color: var(--ac);
+  font-weight: 700;
+}
+.code-message[data-kind="error"] {
+  color: #d14343;
+}
 .role {
   color: var(--mut);
   font-size: 0.95rem;
