@@ -41,6 +41,17 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS audit_created_idx ON admin_audit(created_at DESC);
+  CREATE TABLE IF NOT EXISTS app_migrations (
+    migration_id TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS reward_redemptions (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reward_id TEXT NOT NULL,
+    coins_added INTEGER NOT NULL CHECK (coins_added > 0),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, reward_id)
+  );
 `);
 if (
   !db
@@ -50,6 +61,37 @@ if (
   db.exec(
     "ALTER TABLE users ADD COLUMN balance_version INTEGER NOT NULL DEFAULT 0 CHECK (balance_version >= 0)",
   );
+}
+
+const economyMigration = "reset-player-coins-to-500-v1";
+if (
+  !db
+    .prepare("SELECT 1 FROM app_migrations WHERE migration_id = ?")
+    .get(economyMigration)
+) {
+  const players = db
+    .prepare("SELECT id, state_json FROM users WHERE role = 'player'")
+    .all();
+  const applyEconomyReset = db.transaction(() => {
+    const update = db.prepare(
+      "UPDATE users SET coins = 500, balance_version = balance_version + 1, state_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    );
+    for (const player of players) {
+      let state = {};
+      try {
+        const parsed = JSON.parse(player.state_json);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) state = parsed;
+      } catch {}
+      delete state.redeemedCodes;
+      state.coins = 500;
+      state.economyVersion = 1;
+      update.run(JSON.stringify(state), player.id);
+    }
+    db.prepare("INSERT INTO app_migrations(migration_id) VALUES (?)").run(
+      economyMigration,
+    );
+  });
+  applyEconomyReset();
 }
 
 const hashPassword = (password, salt = randomBytes(16)) => ({

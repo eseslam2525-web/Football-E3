@@ -41,7 +41,7 @@
           data-code-input
           dir="ltr"
           autocomplete="off"
-          placeholder="eses2525 e3"
+          placeholder="أدخل كود المكافأة"
         />
         <button type="submit">تفعيل الكود</button>
         <p
@@ -70,7 +70,7 @@
           data-code-input
           dir="ltr"
           autocomplete="off"
-          placeholder="eses2525 e3"
+          placeholder="أدخل كود المكافأة"
         />
         <button type="submit">تفعيل الكود</button>
         <p
@@ -83,6 +83,7 @@
       <p class="sub">كوّن تشكيلتك الأسطورية وواجه أي فريق في العالم</p>
       <button class="pri big" id="bStart">🃏 ابدأ واختار بطاقات فريقك</button>
       <button class="big" id="bFree">🌍 مباراة ودية ضد أي فريق</button>
+      <button class="big" id="bCompetitions">🏆 المسابقات والبطولات</button>
       <button class="big" id="bPlayers">اللاعبين</button>
       <button class="big" id="bTraining">📈 تطوير اللاعبين</button>
       <button class="big" id="bPacks">🎁 فتح الباكات</button>
@@ -213,6 +214,23 @@
         ></div>
       </div>
     </div>
+    <div id="competitions" hidden>
+      <div class="top">
+        <button class="back">→ الرئيسية</button><b>🏆 المسابقات</b>
+      </div>
+      <div class="card">
+        <b>اختر بطولتك</b>
+        <p class="mut">البطولات مستقلة عن تقدمك في الدوريات المحلية، ويمكنك خوضها في أي وقت.</p>
+        <button class="pri big" id="enterUCL">🏆 دوري أبطال أوروبا</button>
+        <button class="big" id="enterWC">🌍 كأس العالم</button>
+      </div>
+    </div>
+    <div id="ucl" hidden>
+      <div class="top">
+        <button id="ucl-back">→ المسابقات</button><b>🏆 دوري أبطال أوروبا</b>
+      </div>
+      <div id="ucl-content"></div>
+    </div>
     <div id="settings" hidden>
       <div class="top">
         <button class="back">→ رجوع</button><b>الإعدادات</b>
@@ -226,7 +244,7 @@
       </div>
       <div class="card">
         <b>مدة المباراة</b>
-        <div class="mut" style="margin-top: 8px">ثابتة: 30 ثانية لكل مباراة.</div>
+        <div class="mut" style="margin-top: 8px">ثابتة: 15 ثانية لكل مباراة.</div>
       </div>
     </div>
     <div id="game" hidden>
@@ -252,7 +270,7 @@
         ><span>المتوسط: <b id="avg">–</b></span>
       </div>
       <div id="match"></div>
-      <p class="mut">المباراة 30 ثانية فعلية. لديك حتى 5 تبديلات، وقد تحدث إصابات أو بطاقات حمراء أثناء اللعب.</p>
+      <p class="mut">المباراة 15 ثانية فعلية. لديك حتى 5 تبديلات؛ أوقفها للتبديل من لوحة التشكيلة.</p>
       <p class="mut">
         التقييمات تقديرية وللمتعة، وقوة الفرق تقريبية. الصور رمزية (أحرف اللاعب)
         لأن الصفحات المنشورة لا تستطيع تحميل صور من الإنترنت.

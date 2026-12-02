@@ -3,7 +3,7 @@ require("dotenv").config();
 const express = require("express");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit").rateLimit;
-const { createHash, randomBytes } = require("node:crypto");
+const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 const path = require("node:path");
 const { db, hashPassword, verifyPassword, ensureFirstAdmin } = require("./db");
 
@@ -63,6 +63,13 @@ const registerLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "وصلت إلى حد إنشاء الحسابات. حاول لاحقًا." },
 });
+const rewardLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "محاولات كثيرة لاسترداد المكافأة. حاول لاحقًا." },
+});
 
 const cookieOptions = () => ({
   httpOnly: true,
@@ -104,6 +111,8 @@ function cleanState(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return {};
   const clone = JSON.parse(JSON.stringify(input));
   delete clone.user;
+  delete clone.redeemedCodes;
+  clone.economyVersion = 1;
   if (
     !Number.isSafeInteger(clone.coins) ||
     clone.coins < 0 ||
@@ -210,6 +219,8 @@ app.post("/api/auth/register", registerLimiter, (req, res) => {
   }
   const credentials = hashPassword(password);
   const state = cleanState(req.body?.state);
+  state.coins = 500;
+  state.economyVersion = 1;
   try {
     const result = db
       .prepare(
@@ -224,7 +235,7 @@ app.post("/api/auth/register", registerLimiter, (req, res) => {
         team,
         credentials.salt,
         credentials.hash,
-        state.coins,
+        500,
         JSON.stringify(state),
       );
     const row = db
@@ -271,6 +282,59 @@ app.post("/api/auth/logout", requireAuth, (req, res) => {
 });
 app.get("/api/auth/me", requireAuth, (req, res) => {
   res.json({ user: publicUser(req.auth), state: readState(req.auth) });
+});
+app.post("/api/game/redeem", rewardLimiter, requireAuth, (req, res) => {
+  const configuredCode = String(process.env.PRIVATE_REWARD_CODE || "");
+  if (!configuredCode) {
+    return res.status(503).json({ error: "خدمة الكود غير مفعّلة على الخادم." });
+  }
+  const submittedCode = String(req.body?.code || "").trim();
+  const expectedHash = createHash("sha256").update(configuredCode).digest();
+  const submittedHash = createHash("sha256").update(submittedCode).digest();
+  if (!submittedCode || !timingSafeEqual(expectedHash, submittedHash)) {
+    return res.status(400).json({ error: "الكود غير صحيح؛ راجع كتابته وحاول تاني." });
+  }
+  const rewardId = "private-reward-1000000-v1";
+  const existing = db
+    .prepare("SELECT 1 FROM reward_redemptions WHERE user_id = ? AND reward_id = ?")
+    .get(req.auth.id, rewardId);
+  if (existing) {
+    return res.status(409).json({ error: "تم استرداد هذا الكود لهذا الحساب من قبل." });
+  }
+  const grant = db.transaction(() => {
+    const current = db
+      .prepare("SELECT coins, balance_version, state_json FROM users WHERE id = ? AND role = 'player'")
+      .get(req.auth.id);
+    if (!current) throw Object.assign(new Error("الحساب غير متاح."), { status: 404 });
+    const coins = current.coins + 1_000_000;
+    if (coins > 1_000_000_000) {
+      throw Object.assign(new Error("الرصيد الناتج يتجاوز الحد الأعلى المسموح."), { status: 409 });
+    }
+    let state = {};
+    try {
+      const parsed = JSON.parse(current.state_json);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) state = parsed;
+    } catch {}
+    state.coins = coins;
+    state.economyVersion = 1;
+    db.prepare(
+      "UPDATE users SET coins = ?, balance_version = balance_version + 1, state_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    ).run(coins, JSON.stringify(state), req.auth.id);
+    db.prepare(
+      "INSERT INTO reward_redemptions(user_id, reward_id, coins_added) VALUES (?, ?, 1000000)",
+    ).run(req.auth.id, rewardId);
+    return { coins, balanceVersion: current.balance_version + 1 };
+  });
+  try {
+    res.json({ ok: true, ...grant() });
+  } catch (error) {
+    const status = error.status || (String(error.code || "").includes("CONSTRAINT") ? 409 : 500);
+    res.status(status).json({
+      error: status === 409
+        ? "تم استرداد هذا الكود لهذا الحساب من قبل أو تجاوز الرصيد الحد المسموح."
+        : "تعذر إضافة المكافأة الآن.",
+    });
+  }
 });
 app.put("/api/game/state", requireAuth, (req, res) => {
   const state = cleanState(req.body?.state);

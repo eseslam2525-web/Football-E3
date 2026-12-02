@@ -595,6 +595,8 @@ const show = (id) => {
     "login",
     "tboard",
     "friend",
+    "competitions",
+    "ucl",
     "wc",
   ].forEach((s) => ($(s).hidden = s != id));
 };
@@ -612,6 +614,10 @@ setTimeout(() => {
   if (!$("splash").hidden) show("home");
 }, 6500);
 $("bStart").onclick = () => show("game");
+$("bCompetitions").onclick = () => show("competitions");
+$("enterWC").onclick = () => openWC();
+$("enterUCL").onclick = () => openUCL();
+$("ucl-back").onclick = () => show("competitions");
 $("bSet").onclick = () => show("settings");
 $("bPlayers").onclick = () => {
   drawPlayers("");
@@ -855,6 +861,14 @@ const LGS = [
   "الدوري الإسباني",
   "الدوري الإنجليزي",
 ].filter((k) => LG[k]);
+const matchReward = (goalsFor, goalsAgainst, leagueIndex = 0) =>
+  goalsFor > goalsAgainst
+    ? 50 + 10 * Math.max(0, Math.trunc(Number(leagueIndex) || 0))
+    : goalsFor === goalsAgainst
+      ? 25
+      : 0;
+const leagueChampionReward = (leagueIndex) =>
+  500 + 250 * Math.max(0, Math.trunc(Number(leagueIndex) || 0));
 const KEY = "bestxi_v3";
 const GUEST_KEY = "bestxi_guest_v1";
 let authUser = null;
@@ -904,6 +918,33 @@ const normalizeSitOut = (value) => {
         : [];
     }),
   );
+};
+const normalizeUCL = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const knownClubs = new Map(Object.values(LG).flat().map(([name, rating]) => [name, rating]));
+  const opponents = Array.isArray(value.opponents)
+    ? value.opponents.flatMap((team) => {
+        if (!Array.isArray(team) || typeof team[0] !== "string" || !knownClubs.has(team[0])) return [];
+        return [[team[0], knownClubs.get(team[0])]];
+      }).slice(0, 4)
+    : [];
+  if (opponents.length !== 4) return null;
+  const stage = Number.isInteger(value.stage) ? Math.max(0, Math.min(3, value.stage)) : 0;
+  const status = ["playing", "out", "champ"].includes(value.status) ? value.status : "playing";
+  return {
+    stage,
+    status,
+    opponents,
+    championReward: Number.isSafeInteger(value.championReward) ? Math.max(0, value.championReward) : 0,
+    last: value.last && typeof value.last === "object"
+      ? {
+          opponent: String(value.last.opponent || "").slice(0, 80),
+          goalsFor: Number.isInteger(value.last.goalsFor) ? Math.max(0, value.last.goalsFor) : 0,
+          goalsAgainst: Number.isInteger(value.last.goalsAgainst) ? Math.max(0, value.last.goalsAgainst) : 0,
+          advanced: value.last.advanced === true,
+        }
+      : null,
+  };
 };
 const sendCloudSnapshot = () => {
   if (!authUser || !cloudReady) return;
@@ -968,10 +1009,11 @@ const flushCloudSave = async () => {
 };
 const fresh = () => ({
   coins: 500,
-  redeemedCodes: [],
+  economyVersion: 1,
   owned: Array.from({ length: 31 }, (_, i) => st0 + i),
   lg: 0,
   played: {},
+  done: [],
   fm: "4-3-3",
   squad: Array(11).fill(null),
   saves: [null, null, null, null],
@@ -979,6 +1021,8 @@ const fresh = () => ({
   speed: 70,
   upgrades: {},
   sitOut: {},
+  ucl: null,
+  wc: null,
 });
 let G = fresh();
 try {
@@ -987,15 +1031,6 @@ try {
     G = { ...G, ...s };
     G.upgrades = s.upgrades && typeof s.upgrades === "object" && !Array.isArray(s.upgrades) ? s.upgrades : {};
     G.sitOut = normalizeSitOut(s.sitOut);
-    G.redeemedCodes = Array.isArray(s.redeemedCodes)
-      ? [
-          ...new Set(
-            s.redeemedCodes.filter(
-              (code) => typeof code === "string" && code.length <= 40,
-            ),
-          ),
-        ]
-      : [];
     const validOwned = Array.isArray(s.owned)
       ? [
           ...new Set(
@@ -1006,12 +1041,17 @@ try {
         ]
       : [];
     G.owned = validOwned.length ? validOwned : fresh().owned;
-    G.coins = Number.isFinite(Number(s.coins))
+    const economyWasReset = Number.isInteger(s.economyVersion) && s.economyVersion >= 1;
+    G.economyVersion = 1;
+    G.coins = economyWasReset && Number.isFinite(Number(s.coins))
       ? Math.max(0, Math.min(1_000_000_000, Math.floor(Number(s.coins))))
       : 500;
     G.lg = Number.isInteger(s.lg)
       ? Math.max(0, Math.min(LGS.length - 1, s.lg))
       : 0;
+    G.done = Array.isArray(s.done)
+      ? [...new Set(s.done.filter((matchIndex) => Number.isInteger(matchIndex) && matchIndex >= 0 && matchIndex < LG[LGS[G.lg]].length))]
+      : [];
     G.played =
       s.played && typeof s.played === "object" && !Array.isArray(s.played)
         ? s.played
@@ -1062,6 +1102,9 @@ try {
     if (!G.user?.name || !G.user?.team) G.user = null;
     G.theme = s.theme === "green" ? "green" : "gold";
     G.speed = [25, 70, 140].includes(s.speed) ? s.speed : 70;
+    G.ucl = normalizeUCL(s.ucl);
+    G.wc = s.wc && typeof s.wc === "object" ? s.wc : null;
+    if (!economyWasReset) localStorage.setItem(KEY, JSON.stringify(G));
   }
 } catch (e) {}
 fm = G.fm;
@@ -1636,7 +1679,7 @@ function drawTb() {
     N = LG[k].length,
     rk = ranked();
   $("tbl").innerHTML =
-    `<b>${k}</b><div class="mut">لعبت ${G.done.length} من ${N} · الأول فقط يتأهل للدوري التالي</div><div class="pr mut"><span style="width:22px">#</span><span class="mt">الفريق</span><span style="width:34px">لعب</span><span style="width:34px;text-align:center">نقاط</span></div>` +
+    `<b>${k}</b><div class="mut">لعبت ${G.done.length} من ${N} · الأول فقط يتأهل للدوري التالي</div><div class="mut">مكافأة المباراة: فوز ${50 + 10 * G.lg} · تعادل 25 · خسارة 0 كوين</div><div class="pr mut"><span style="width:22px">#</span><span class="mt">الفريق</span><span style="width:34px">لعب</span><span style="width:34px;text-align:center">نقاط</span></div>` +
     rk
       .map(
         (e, i) =>
@@ -1646,7 +1689,7 @@ function drawTb() {
   const last = G.lg >= LGS.length - 1,
     f = G.fin;
   $("act").innerHTML = f
-    ? `<div class="card">${f.q ? (last ? "🏆 أنهيت كل الدوريات! المركز " : "🎉 تأهلت للدوري التالي! المركز ") + f.rank : "😕 المركز " + f.rank + " — لازم تحتل المركز الأول"}</div><button class="pri big" id="ns">${f.q && !last ? "ابدأ الدوري التالي" : "موسم جديد"}</button>`
+    ? `<div class="card">${f.q ? (last ? "🏆 أنهيت كل الدوريات! المركز " : "🎉 تأهلت للدوري التالي! المركز ") + f.rank : "😕 المركز " + f.rank + " — لازم تحتل المركز الأول"}${f.championReward ? `<div class="mut">مكافأة بطل الدوري: +${f.championReward.toLocaleString("en")} كوين</div>` : ""}</div><button class="pri big" id="ns">${f.q && !last ? "ابدأ الدوري التالي" : "موسم جديد"}</button>`
     : `<button class="pri big" id="go">⚽ ابدأ مباراة</button>`;
   if (f)
     $("ns").onclick = () => {
@@ -2979,6 +3022,8 @@ function applyAccountData(data) {
   needsReauth = false;
   const source = data.state && typeof data.state === "object" ? data.state : {};
   G = { ...fresh(), ...source };
+  G.economyVersion = 1;
+  G.ucl = normalizeUCL(source.ucl);
   G.upgrades = normalizeUpgrades(source.upgrades);
   G.sitOut = normalizeSitOut(source.sitOut);
   G.owned = Array.isArray(source.owned)
@@ -2997,6 +3042,9 @@ function applyAccountData(data) {
   G.lg = Number.isInteger(source.lg)
     ? Math.max(0, Math.min(LGS.length - 1, source.lg))
     : 0;
+  G.done = Array.isArray(source.done)
+    ? [...new Set(source.done.filter((matchIndex) => Number.isInteger(matchIndex) && matchIndex >= 0 && matchIndex < LG[LGS[G.lg]].length))]
+    : [];
   G.fm = F[source.fm] ? source.fm : "4-3-3";
   G.squad = Array.from({ length: 11 }, (_, i) => {
     const player = Array.isArray(source.squad) ? source.squad[i] : null;
@@ -3115,6 +3163,10 @@ $("bLogout").onclick = async () => {
       guest && typeof guest === "object" && !Array.isArray(guest)
         ? { ...fresh(), ...guest }
         : fresh();
+    if (!Number.isInteger(G.economyVersion) || G.economyVersion < 1) {
+      G.coins = 500;
+      G.economyVersion = 1;
+    }
     G.fm = F[G.fm] ? G.fm : "4-3-3";
     G.coins = Number.isSafeInteger(G.coins) ? Math.max(0, G.coins) : 500;
     G.owned = Array.isArray(G.owned)
@@ -3657,8 +3709,7 @@ function wcDraw() {
   const w = G.wc;
   wz.innerHTML = `<div class="top"><button id="wcb">→ رجوع</button><b>🌍 كأس العالم</b></div><div id="wctop"></div><div id="wclive"></div>`;
   $("wcb").onclick = () => {
-    show("game");
-    drawTb();
+    show("competitions");
   };
   wcTop();
 }
@@ -3667,7 +3718,7 @@ function wcTop() {
     el = $("wctop");
   let h = "";
   if (w.st == "champ")
-    h = `<div class="card" style="text-align:center"><div style="font-size:3rem">🏆🌍👑</div><div class="dev" style="font-size:1.4rem;margin:8px 0">مبروك يا بطل العالم!</div><div>فزت بكل الدوريات وبعدها توّجت بكأس العالم. إنجاز أسطوري يستاهل التصفيق! 👏🎉</div><div class="mut" style="margin-top:8px">🎁 مكافأة التتويج: +5,000 🪙</div><button class="pri big" id="wcr" style="margin-top:10px">🔄 العب كأس العالم من جديد</button></div>`;
+    h = `<div class="card" style="text-align:center"><div style="font-size:3rem">🏆🌍👑</div><div class="dev" style="font-size:1.4rem;margin:8px 0">مبروك يا بطل العالم!</div><div>توّجت بكأس العالم المستقل عن الدوريات المحلية. إنجاز أسطوري يستاهل التصفيق! 👏🎉</div><div class="mut" style="margin-top:8px">🎁 مكافأة التتويج: +5,000 🪙</div><button class="pri big" id="wcr" style="margin-top:10px">🔄 العب كأس العالم من جديد</button></div>`;
   else if (w.st == "out")
     h = `<div class="card" style="text-align:center"><div style="font-size:2.5rem">😕</div><b>خرجت من كأس العالم</b><div class="mut" style="margin:6px 0">الحمد لله على المشوار الجميل — جرّب تاني بتكتيك أحسن!</div><button class="pri big" id="wcr">🔄 ابدأ كأس العالم من جديد</button></div>`;
   else {
@@ -3731,8 +3782,8 @@ function wcPlay() {
   const fin = () => {
     const a = R.a,
       b = R.b;
+    G.coins += matchReward(a, b);
     if (w.st == "group") {
-      G.coins += a > b ? 100 : a == b ? 40 : 0;
       rec2(w.tb, ME, a, opp[0], b);
       w.m++;
       if (w.m >= 3) {
@@ -3763,7 +3814,6 @@ function wcPlay() {
         note = `⚖️ تعادل — ركلات الترجيح: ${win ? "فزت ✅" : "خسرت ❌"}`;
       }
       if (win) {
-        G.coins += 200;
         w.k++;
         if (w.k >= 4) {
           w.st = "champ";
@@ -3812,7 +3862,6 @@ render();
 drawSaves();
 void restoreAccountSession();
 
-const REWARD_CODE = "eses2525 e3";
 document.querySelectorAll(".code-toggle").forEach((button) => {
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -3827,41 +3876,43 @@ document.querySelectorAll(".code-toggle").forEach((button) => {
 document.querySelectorAll(".code-panel").forEach((form) => {
   form.addEventListener("click", (event) => event.stopPropagation());
   form.addEventListener("keydown", (event) => event.stopPropagation());
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     event.stopPropagation();
     const input = form.querySelector("[data-code-input]");
     const message = form.querySelector("[data-code-message]");
-    const code = String(input?.value || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ");
+    const code = String(input?.value || "").trim();
     const say = (text, ok = false) => {
       if (!message) return;
       message.textContent = text;
       message.dataset.kind = ok ? "success" : "error";
     };
-    if (code !== REWARD_CODE) {
-      say("الكود غير صحيح؛ راجع كتابته وحاول تاني.");
+    if (!authUser) {
+      say("سجّل الدخول إلى حسابك أولًا لاسترداد المكافأة.");
       return;
     }
-    G.redeemedCodes = Array.isArray(G.redeemedCodes) ? G.redeemedCodes : [];
-    if (G.redeemedCodes.includes(REWARD_CODE)) {
-      say("الكود اتستخدم قبل كده على ملف الحفظ ده.");
-      return;
+    const submit = form.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    say("جارٍ التحقق من الكود على الخادم…");
+    try {
+      await flushCloudSave();
+      const result = await apiRequest("/api/game/redeem", {
+        method: "POST",
+        body: { code },
+      });
+      authUser.coins = result.coins;
+      authUser.balanceVersion = result.balanceVersion;
+      G.coins = result.coins;
+      G.economyVersion = 1;
+      save();
+      upd();
+      if (input) input.value = "";
+      say("تمت إضافة مكافأة 1,000,000 كوين إلى حسابك.", true);
+    } catch (error) {
+      say(error.message || "تعذر التحقق من الكود الآن.");
+    } finally {
+      if (submit) submit.disabled = false;
     }
-    const balance = Math.max(0, Math.floor(Number(G.coins) || 0));
-    if (balance + 10_000_000 > 1_000_000_000) {
-      say("رصيدك قريب من الحد الأعلى؛ اصرف جزءًا منه ثم جرّب تفعيل الكود.");
-      return;
-    }
-    G.owned = P.map((_, index) => index);
-    G.coins = balance + 10_000_000;
-    G.redeemedCodes.push(REWARD_CODE);
-    save();
-    upd();
-    if (input) input.value = "";
-    say("تم تفعيل الكود: كل اللاعبين و10,000,000 كوين اتضافوا لحسابك.", true);
   });
 });
 
@@ -4042,7 +4093,7 @@ $("bTraining").onclick = () => {
 };
 $("training-search").oninput = (event) => drawTraining(event.target.value.trim());
 
-const MATCH_DURATION_MS = 30_000;
+const MATCH_DURATION_MS = 15_000;
 const boundedRate = (value) => Math.max(0.15, Math.min(4.5, value));
 const tacticAdjustment = (value, quality) =>
   value > 0 ? value * quality : value * (2 - quality);
@@ -4130,7 +4181,7 @@ runLive = function (element, events, teamA, teamB, finish, footer, instant) {
     if (minute >= 45) lines.push([45, "⏸️ نهاية الشوط الأول"]);
     lines.sort((a, b) => b[0] - a[0]);
     element.innerHTML =
-      `<div class="sb">${escapeHTML(teamA)} ${scoreA} - ${scoreB} ${escapeHTML(teamB)}</div><div class="match-clock">${ended ? "انتهت المباراة" : `الدقيقة ${minute} من 90 · مدة العرض 30 ثانية`}</div>` +
+      `<div class="sb">${escapeHTML(teamA)} ${scoreA} - ${scoreB} ${escapeHTML(teamB)}</div><div class="match-clock">${ended ? "انتهت المباراة" : `الدقيقة ${minute} من 90 · مدة العرض ${MATCH_DURATION_MS / 1000} ثانية`}</div>` +
       (ended
         ? footer(scoreA, scoreB)
         : '<div style="text-align:center;margin-top:6px"><button id="skp">⏩ تخطي المباراة</button></div>') +
@@ -4155,12 +4206,26 @@ runLive = function (element, events, teamA, teamB, finish, footer, instant) {
 };
 play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   clearInterval(timer);
+  if (leagueIndex === -2 || leagueIndex === -3) show("game");
+  if (leagueIndex >= 0 && !Array.isArray(G.done)) G.done = [];
   const act = $("act");
   if (act) act.innerHTML = "";
-  const live = $(liveId);
+  let live = $(liveId);
+  if (!live && (leagueIndex === -2 || leagueIndex === -3)) {
+    const matchView = $("match");
+    if (matchView) {
+      live = document.createElement("div");
+      live.id = liveId;
+      matchView.replaceChildren(live);
+    }
+  }
   if (!live) return;
   if (lu.includes(null)) {
     live.innerHTML = '<div class="card">أكمل تشكيل الـ11 لاعب الأول.</div>';
+    return;
+  }
+  if (leagueIndex >= 0 && matchIndex >= 0 && G.done.includes(matchIndex)) {
+    live.innerHTML = '<div class="card">انتهت هذه المباراة بالفعل في الموسم الحالي.</div>';
     return;
   }
   if (leagueIndex >= 0 && !G.tb[opponent[0]])
@@ -4185,6 +4250,7 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
   let selectedBenchPlayer = null;
   let pauseStartedAt = null;
   let pausedDuration = 0;
+  let manualPaused = false;
   let finished = false;
   activeLineup.forEach((index, slot) => {
     if (isSittingOut(index)) {
@@ -4219,6 +4285,39 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     const matching = candidates.filter((index) => P[index]?.pos.includes(position));
     return matching.length ? matching : candidates;
   };
+  const drawLiveBoard = () => {
+    const pitch = $("pitch");
+    if (!pitch) return;
+    pitch.innerHTML = F[fm]
+      .map((position, slot) => {
+        const index = activeLineup[slot];
+        const selectable =
+          pauseStartedAt !== null &&
+          availableSlots().some((candidate) => candidate.slot === slot);
+        const player = index == null ? null : P[index];
+        const emptyLabel = injuredSlots.has(slot)
+          ? "مصاب — اختر البديل"
+          : suspendedSlots.has(slot)
+            ? "موقوف — اختر البديل"
+            : L[position[0]];
+        return `<button class="slot ${player ? "" : "empty"} ${slot === selectedSlot && pauseStartedAt !== null ? "on" : ""}" style="left:${position[1]}%;top:${position[2]}%" data-live-slot="${slot}" ${selectable ? "" : "disabled"}><div class="dot" ${player ? `style="background:${col(player.n)};color:#fff"` : ""}>${player ? ini(player.n) : "+"}${player ? `<i class="bd">${playerRating(index)}</i>` : ""}</div><div class="nm">${player ? escapeHTML(player.n) : escapeHTML(emptyLabel)}</div></button>`;
+      })
+      .join("");
+    pitch.querySelectorAll("[data-live-slot]").forEach((button) => {
+      button.onclick = () => {
+        const slot = Number(button.dataset.liveSlot);
+        if (
+          pauseStartedAt === null ||
+          !availableSlots().some((candidate) => candidate.slot === slot)
+        ) return;
+        selectedSlot = slot;
+        selectedBenchPlayer = null;
+        panelOpen = true;
+        draw();
+      };
+    });
+    $("cnt").textContent = squad().length;
+  };
   const endMessage = () => {
     const result =
       goalsFor > goalsAgainst ? "🏆 فزت!" : goalsFor === goalsAgainst ? "🤝 تعادل" : "😬 خسرت";
@@ -4233,8 +4332,9 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     if (sitOutAtStart.size || createdSitOut) save();
     if (leagueIndex === -2) {
       const worldCup = G.wc;
+      const regularTimeDraw = goalsFor === goalsAgainst;
+      G.coins += matchReward(goalsFor, goalsAgainst);
       if (worldCup.st === "group") {
-        G.coins += goalsFor > goalsAgainst ? 100 : goalsFor === goalsAgainst ? 40 : 0;
         rec2(worldCup.tb, ME, goalsFor, opponent[0], goalsAgainst);
         worldCup.m++;
         if (worldCup.m >= 3) {
@@ -4258,7 +4358,6 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
           won = Math.random() < chance;
         }
         if (won) {
-          G.coins += 200;
           worldCup.k++;
           if (worldCup.k >= 4) {
             worldCup.st = "champ";
@@ -4269,18 +4368,39 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
       save();
       upd();
       wcTop();
+      show("wc");
+      return;
+    }
+    if (leagueIndex === -3) {
+      const tournament = G.ucl;
+      const regularTimeDraw = goalsFor === goalsAgainst;
+      let advanced = goalsFor > goalsAgainst;
+      if (regularTimeDraw) {
+        const profile = prof(squad());
+        const chance = Math.max(0.3, Math.min(0.7, 0.5 + ((profile.att + profile.def) / 2 - opponent[1]) / 100));
+        advanced = Math.random() < chance;
+      }
+      G.coins += matchReward(goalsFor, goalsAgainst);
+      tournament.last = { opponent: opponent[0], goalsFor, goalsAgainst, advanced };
+      if (advanced) {
+        tournament.stage++;
+        if (tournament.stage >= KOR.length) {
+          tournament.status = "champ";
+          tournament.championReward = 2500;
+          G.coins += tournament.championReward;
+        }
+      } else tournament.status = "out";
+      save();
+      upd();
+      renderUCL();
+      show("ucl");
       return;
     }
     if (leagueIndex < 0) {
       if (typeof freeBtn === "function") freeBtn();
       return;
     }
-    const reward =
-      goalsFor > goalsAgainst
-        ? 60 + 10 * leagueIndex
-        : goalsFor === goalsAgainst
-          ? 25 + 5 * leagueIndex
-          : 10;
+    const reward = matchReward(goalsFor, goalsAgainst, leagueIndex);
     G.coins += reward;
     rec(ME, goalsFor, opponent[0], goalsAgainst);
     G.done.push(matchIndex);
@@ -4288,6 +4408,11 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     if (G.done.length >= LG[LGS[leagueIndex]].length) {
       const rank = ranked().findIndex((entry) => entry[0] === ME);
       G.fin = { rank: rank + 1, q: rank < 1 };
+      if (rank === 0) {
+        const championReward = leagueChampionReward(leagueIndex);
+        G.coins += championReward;
+        G.fin.championReward = championReward;
+      }
     }
     save();
     upd();
@@ -4373,14 +4498,16 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
     const remaining = Math.max(0, Math.ceil((MATCH_DURATION_MS - elapsed) / 1000));
     const clockText =
       pauseStartedAt !== null
-        ? "متوقفة — بدّل اللاعب المصاب للمتابعة"
+        ? requiredSlots.size
+          ? "متوقفة — بدّل اللاعب المصاب للمتابعة"
+          : "متوقفة — اختر لاعبًا من لوحة التشكيلة أو تابع"
         : `الدقيقة ${minute}′ / 90 · الوقت ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
     const sortedEvents = events.slice(-30).sort((a, b) => b.minute - a.minute);
     if (substitutions >= 5) panelOpen = false;
     live.innerHTML =
       `<div class="sb">فريقك ${goalsFor} - ${goalsAgainst} ${escapeHTML(opponent[0])}</div><div class="match-clock">${clockText}</div>` +
       (!finished
-        ? `<div class="match-tools"><div class="row" style="align-items:center;justify-content:space-between"><b>التبديلات ${substitutions}/5</b><button id="sub-toggle" ${substitutions >= 5 || requiredSlots.size ? "disabled" : ""}>${requiredSlots.size ? "استبدل الغائب للمتابعة" : panelOpen ? "إخفاء التبديلات" : "إجراء تبديل"}</button></div>${requiredSlots.size ? '<p class="mut">المباراة متوقفة؛ استبدل كل لاعب مصاب أو موقوف ظاهر هنا لاستكمالها.</p>' : ""}${panelOpen ? (() => {
+        ? `<div class="match-tools"><div class="row" style="align-items:center;justify-content:space-between"><b>التبديلات ${substitutions}/5</b><button id="match-pause" ${substitutions >= 5 && pauseStartedAt === null ? "disabled" : ""}>${pauseStartedAt === null ? "⏸ إيقاف للتبديل" : requiredSlots.size ? "استبدل الغائب للمتابعة" : "▶ متابعة المباراة"}</button></div><div class="mut">عند الإيقاف استخدم لوحة التشكيلة أعلاه لاختيار الخانة، ثم أكّد البديل هنا.</div>${requiredSlots.size ? '<p class="mut">المباراة متوقفة؛ استبدل كل لاعب مصاب أو موقوف ظاهر هنا لاستكمالها.</p>' : ""}${panelOpen ? (() => {
             const slots = availableSlots();
             const slot = selectedSlot == null || !slots.some((item) => item.slot === selectedSlot) ? slots[0]?.slot : selectedSlot;
             selectedSlot = slot ?? null;
@@ -4397,6 +4524,23 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
       `<div class="match-events">${sortedEvents.map((event) => `<div class="lg">${event.minute}′ ${escapeHTML(event.text)}</div>`).join("")}</div>`;
     const toggle = live.querySelector("#sub-toggle");
     if (toggle) toggle.onclick = () => { if (requiredSlots.size) return; panelOpen = !panelOpen; draw(); };
+    const pause = live.querySelector("#match-pause");
+    if (pause)
+      pause.onclick = () => {
+        if (requiredSlots.size) return;
+        if (pauseStartedAt === null) {
+          pauseStartedAt = performance.now();
+          manualPaused = true;
+          panelOpen = true;
+          selectedSlot = null;
+        } else if (manualPaused) {
+          pausedDuration += performance.now() - pauseStartedAt;
+          pauseStartedAt = null;
+          manualPaused = false;
+          panelOpen = false;
+        }
+        draw();
+      };
     const slotSelect = live.querySelector("#sub-slot");
     if (slotSelect) slotSelect.onchange = (event) => { selectedSlot = Number(event.target.value); selectedBenchPlayer = null; draw(); };
     const playerSelect = live.querySelector("#sub-player");
@@ -4418,12 +4562,14 @@ play = function (opponent, leagueIndex = -1, matchIndex = -1, liveId = "live") {
         requiredSlots.delete(slot);
         if (!returningFromRest) substitutions++;
         events.push({ minute, text: `🔄 تبديل: ${outgoingName} ← ${P[replacement].n}`, kind: "substitution" });
-        if (requiredSlots.size === 0 && pauseStartedAt !== null) {
+        if (requiredSlots.size === 0 && pauseStartedAt !== null && !manualPaused) {
           pausedDuration += performance.now() - pauseStartedAt;
           pauseStartedAt = null;
         }
         draw();
       };
+    if (finished) render();
+    else drawLiveBoard();
   };
   const start = performance.now();
   if (requiredSlots.size) pauseStartedAt = start;
@@ -4468,5 +4614,63 @@ wcPlay = function () {
       : worldCup.opp;
   if (!opponent) return;
   if ($("wcgo")) $("wcgo").disabled = true;
-  play(opponent, -2, -2, "wclive");
+  show("game");
+  play(opponent, -2, -2, "live");
 };
+
+function clubCompetitionPool() {
+  const seen = new Set();
+  return Object.values(LG)
+    .flat()
+    .filter(([name]) => {
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return name !== ME;
+    });
+}
+function newUCL() {
+  const pool = clubCompetitionPool().sort(() => Math.random() - 0.5);
+  return {
+    stage: 0,
+    status: "playing",
+    opponents: pool.slice(0, KOR.length),
+    last: null,
+    championReward: 0,
+  };
+}
+function openUCL() {
+  if (!G.ucl) {
+    G.ucl = newUCL();
+    save();
+  }
+  renderUCL();
+  show("ucl");
+}
+function renderUCL() {
+  const content = $("ucl-content");
+  const tournament = G.ucl;
+  if (!content || !tournament) return;
+  const resetButton = '<button class="pri big" id="ucl-new">ابدأ دوري أبطال جديدًا</button>';
+  if (tournament.status === "champ") {
+    content.innerHTML = `<div class="card"><b>🏆 بطل دوري أبطال أوروبا!</b><p class="mut">مكافأة التتويج: +${Number(tournament.championReward || 2500).toLocaleString("en")} كوين.</p>${resetButton}</div>`;
+  } else if (tournament.status === "out") {
+    content.innerHTML = `<div class="card"><b>انتهى مشوارك في دوري الأبطال.</b><p class="mut">الخسارة لا تمنح كوين؛ التعادل يمنح 25 كوين حتى عند الحسم بركلات الترجيح.</p>${resetButton}</div>`;
+  } else {
+    const opponent = tournament.opponents[tournament.stage];
+    const stage = KOR[Math.min(tournament.stage, KOR.length - 1)];
+    content.innerHTML = `<div class="card"><b>${stage} · المباراة ${tournament.stage + 1} من ${KOR.length}</b><p class="mut">المنافس: ${escapeHTML(opponent?.[0] || "غير متاح")}. الفوز يمنح 50 كوين، والتعادل 25، والخسارة صفر.</p>${tournament.last?.advanced && tournament.stage ? '<p class="mut">تأهلت في المباراة السابقة.</p>' : ""}<button class="pri big" id="ucl-play" ${opponent ? "" : "disabled"}>⚽ ابدأ المباراة</button></div>`;
+  }
+  const next = $("ucl-new");
+  if (next)
+    next.onclick = () => {
+      G.ucl = newUCL();
+      save();
+      renderUCL();
+    };
+  const playButton = $("ucl-play");
+  if (playButton)
+    playButton.onclick = () => {
+      const opponent = G.ucl?.opponents?.[G.ucl.stage];
+      if (opponent) play(opponent, -3, G.ucl.stage, "live");
+    };
+}
